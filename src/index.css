@@ -1,0 +1,78 @@
+:root {
+  --primary: #d88fb3;         /* soft pink */
+  --primary-dark: #b76e93;    /* deeper pink */
+  --primary-light: #fbe7f0;   /* light blush pink */
+
+  --gold: #d4af37;            /* rich gold */
+  --gold-light: #f4e3a3;      /* soft champagne gold */
+
+  --background: #fff8fb;      /* very light pink-white */
+  --surface: #ffffff;
+  --surface-soft: #fff2f7;
+
+  --text-primary: #4a2c3a;
+  --text-secondary: #8b6b79;
+  --border: #f1d9e4;
+
+  --danger: #b85c7a;
+  --danger-light: #fdebf1;
+
+  --shadow: 0 10px 30px rgba(183, 110, 147, 0.10);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+body {
+  font-family: "Segoe UI", Arial, sans-serif;
+  background: var(--background);
+  color: var(--text-primary);
+}
+
+h1,
+h2,
+h3 {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button,
+input {
+  transition: 0.2s ease;
+}
+
+::selection {
+  background: var(--primary-light);
+  color: var(--primary-dark);
+}
+
+.loading-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background);
+  color: var(--primary-dark);
+  font-size: 15px;
+  font-weight: 500;
+}

@@ -1,0 +1,201 @@
+import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
+import { collection, onSnapshot, query, where, addDoc, getDocFromServer, doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { UserPlus, X, CheckCircle2, MoreVertical, Pencil, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import { db } from "../../firebase";
+import { useAuth } from "../../context/AuthContext";
+import "../../styles/manageMember.css";
+
+const initialForm = { fullName: "", email: "", phoneNumber: "" };
+
+export default function InviteMember() {
+  const { user, role, profile } = useAuth();
+  const [form, setForm] = useState(initialForm);
+  const [showForm, setShowForm] = useState(false);
+  const [showRequests, setShowRequests] = useState(false);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const [editing, setEditing] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const pendingRequests = requests.filter(r => r.status !== "approved");
+  const teamMembers = requests.filter(r => r.status === "approved");
+  const canChange = r => r.status === "pending" && r.requestType === "adminCreatesAccount" && r.inviterId === user?.uid;
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const key = e => { if (e.key === "Escape") close(); };
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", key);
+    };
+  }, [menu]);
+
+  const toggleMenu = (e, request) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenu(old => old?.id === request.id ? null : {
+      id: request.id,
+      left: Math.max(8, Math.min(rect.right - 150, window.innerWidth - 158)),
+      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 110))
+    });
+  };
+  const openEdit = request => {
+    if (!canChange(request) || busy.current) return;
+    setMenu(null); setEditing(request);
+    setForm({ fullName: request.fullName, email: request.email, phoneNumber: request.phoneNumber });
+    setError(""); setSuccess(""); setShowForm(true);
+  };
+  const checkPending = async (transaction, ref) => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists() || !canChange(snap.data())) throw new Error("REQUEST_CHANGED");
+    return snap.data();
+  };
+  const removeRequest = async request => {
+    setMenu(null);
+    if (!canChange(request) || busy.current || !window.confirm(`Delete the invitation for ${request.fullName}?`)) return;
+    busy.current = true; setSaving(true); setError(""); setSuccess("");
+    try {
+      await runTransaction(db, async transaction => {
+        const ref = doc(db, "memberInvites", request.id);
+        await checkPending(transaction, ref);
+        transaction.delete(ref);
+      });
+      setSuccess("Invitation deleted.");
+    } catch (err) {
+      console.error("Invite deletion error:", err.code || err.message);
+      setError("Unable to delete. The request may already be approved or changed. Check the latest list and permissions.");
+    } finally { busy.current = false; setSaving(false); }
+  };
+
+  useEffect(() => {
+    setRequests([]);
+    setListError("");
+    if (!user?.uid || role !== "member") { setLoading(false); return; }
+    setLoading(true);
+    return onSnapshot(query(collection(db, "memberInvites"), where("inviterId", "==", user.uid)), snapshot => {
+      setRequests(snapshot.docs.map(d => ({ ...d.data(), id: d.id }))
+        .sort((a,b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
+      setLoading(false);
+      setListError("");
+    }, err => {
+      console.error("Invite list error:", err);
+      setRequests([]);
+      setLoading(false);
+      setListError("Unable to load requests. Check your Firestore rules.");
+    });
+  }, [user?.uid, role]);
+
+  const reset = () => { setForm(initialForm); setEditing(null); setError(""); };
+  const closeForm = () => { if (!busy.current) { setShowForm(false); reset(); } };
+  const change = e => { setForm(prev => ({ ...prev, [e.target.name]: e.target.value })); setError(""); };
+  const handleSubmit = async e => {
+    e.preventDefault();
+    if (busy.current || role !== "member" || !user?.uid) return;
+    setError(""); setSuccess("");
+    const fullName = form.fullName.trim();
+    const email = form.email.trim().toLowerCase();
+    const phoneNumber = form.phoneNumber.trim();
+    if (!fullName || fullName.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !/^(09[0-9]{9}|\+639[0-9]{9})$/.test(phoneNumber)) {
+      setError("Enter a valid name, email and Philippine mobile number."); return;
+    }
+    if (requests.some(r => r.id !== editing?.id && r.email?.toLowerCase() === email)) { setError("An invitation for this email already exists. Check your request list."); return; }
+    busy.current = true; setSaving(true);
+    try {
+      if (editing) {
+        await runTransaction(db, async transaction => {
+          const ref = doc(db, "memberInvites", editing.id);
+          const current = await checkPending(transaction, ref);
+          if (["fullName", "email", "phoneNumber"].some(key => current[key] !== editing[key])) throw new Error("REQUEST_CHANGED");
+          transaction.update(ref, { fullName, email, phoneNumber });
+        });
+        reset(); setShowForm(false); setSuccess("Invitation updated.");
+        return;
+      }
+      const inviter = await getDocFromServer(doc(db, "users", user.uid));
+      const teamName = inviter.data()?.name;
+      if (!inviter.exists() || inviter.data().role !== "member" || typeof teamName !== "string" || !teamName.trim()) throw new Error("INVALID_TEAM");
+      await addDoc(collection(db, "memberInvites"), {
+        fullName, email, phoneNumber, inviterId: user.uid, teamName,
+        requestType: "adminCreatesAccount", status: "pending", createdAt: serverTimestamp()
+      });
+      reset(); setShowForm(false); setSuccess("Invitation submitted. Awaiting admin approval.");
+    } catch (err) {
+      console.error("Invite submission error:", err);
+      setError(err.message === "REQUEST_CHANGED" ? "The request has changed or been approved. Close the form and check the latest list." : err.code === "permission-denied" ? "Permission denied. Ask the admin to publish the new invitation rules." : "Unable to submit the invitation. Check your request list before retrying.");
+    } finally { busy.current = false; setSaving(false); }
+  };
+
+  return (
+    <div className="manage-member-page">
+      {/* BUSINESS CIRCLE BANNER */}
+      <div style={{ marginBottom: 24, border: "1px solid var(--border, #f1d9e4)", borderRadius: 14, overflow: "hidden", background: "#fff" }}>
+        <img src={`${import.meta.env.BASE_URL}lynlou-business-circle.jpg`}
+          alt="Lynlou Business Circle — two ways to earn, grow your network and unlock rewards"
+          style={{ display: "block", width: "100%", height: "auto" }} />
+      </div>
+      <div className="member-page-header"><div><h1 className="page-title">Invite Member</h1><p className="member-page-description">Invite a new Lynlou Skin Essentials member and track approval.</p></div>
+        <button type="button" className="add-member-btn" disabled={saving} onClick={() => { reset(); setSuccess(""); setShowForm(true); }}><UserPlus size={19}/> Add Invite Member</button>
+      </div>
+      {success && <div className="member-success" role="status"><CheckCircle2 size={20}/><span>{success}</span><button type="button" aria-label="Dismiss" onClick={() => setSuccess("")}><X size={18}/></button></div>}
+      {!showForm && error && <div className="member-form-error" role="alert">{error}</div>}
+      <div className="member-list-card">
+        <div className="member-list-header" style={{ flexWrap: "wrap", gap: 12 }}>
+          <div><h2>My Request List</h2><p>{requests.filter(r => r.status === "pending").length} pending · {teamMembers.length} approved</p></div>
+          <button type="button" className="add-member-btn" aria-expanded={showRequests} aria-controls="invite-request-table"
+            onClick={() => { setMenu(null); setShowRequests(previous => !previous); }}>
+            {showRequests ? <ChevronUp size={18}/> : <ChevronDown size={18}/>}
+            {showRequests ? "Hide Request List" : "Show Request List"}
+          </button>
+        </div>
+        <div id="invite-request-table" hidden={!showRequests} style={{ display: showRequests ? undefined : "none" }}>
+        {showRequests && <div className="member-table-wrapper"><table className="member-table" style={{ minWidth: 720 }}>
+          <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>{loading || listError || !pendingRequests.length ? <tr><td colSpan={6} className="member-empty">{loading ? "Loading requests..." : listError || "No invite requests yet."}</td></tr> : pendingRequests.map(r => <tr key={r.id}>
+            <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.createdAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td>
+            <td><span className="member-role-badge">{r.status === "approved" ? "Approved" : r.status === "draft" ? "Not submitted" : "Pending"}</span></td>
+            <td>{canChange(r) ? <button type="button" aria-label={`Actions for ${r.fullName}`} aria-expanded={menu?.id === r.id} disabled={saving} onClick={e => toggleMenu(e, r)} style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit", padding: 8 }}><MoreVertical size={20}/></button> : "Contact admin (old request)"}</td>
+          </tr>)}</tbody>
+        </table></div>}
+        </div>
+      </div>
+      <div className="member-list-card" style={{ marginTop: 24 }}>
+        <div className="member-list-header"><div><h2>{profile?.name ? `Team ${profile.name}` : "My Team"}</h2><p>{teamMembers.length} approved members</p></div></div>
+        <div className="member-table-wrapper"><table className="member-table" style={{ minWidth: 720 }}>
+          <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Date Approved</th><th>Status</th></tr></thead>
+          <tbody>{loading || listError || !teamMembers.length ? <tr><td colSpan={5} className="member-empty">{loading ? "Loading team..." : listError || "No approved team members yet."}</td></tr> : teamMembers.map(r => <tr key={r.id}>
+            <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.approvedAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td><td><span className="member-role-badge">Approved</span></td>
+          </tr>)}</tbody>
+        </table></div>
+      </div>
+      {showRequests && menu && (() => {
+        const request = pendingRequests.find(r => r.id === menu.id);
+        if (!request || !canChange(request)) return null;
+        return createPortal(<div onClick={e => e.stopPropagation()} style={{ position: "fixed", top: menu.top, left: menu.left, width: 150, zIndex: 10000, background: "#fff", border: "1px solid #f1d9e4", borderRadius: 8, padding: 4, boxShadow: "0 8px 24px #0002" }}>
+          <button type="button" disabled={saving} onClick={() => openEdit(request)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", border: 0, background: "transparent", padding: 10, cursor: "pointer", color: "#4a2c3a" }}><Pencil size={16}/> Edit</button>
+          <button type="button" disabled={saving} onClick={() => removeRequest(request)} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", border: 0, background: "transparent", padding: 10, cursor: "pointer", color: "#b85c7a" }}><Trash2 size={16}/> Delete</button>
+        </div>, document.body);
+      })()}
+      {showForm && <div className="member-modal-overlay" onClick={closeForm}><div className="member-modal" style={{ maxHeight: "90vh", overflowY: "auto" }} role="dialog" aria-modal="true" aria-labelledby="invite-title" onClick={e => e.stopPropagation()}>
+        <div className="member-modal-header"><div className="member-modal-title"><div className="member-modal-icon"><UserPlus size={23}/></div><div><h2 id="invite-title">{editing ? "Edit Invite Member" : "Add Invite Member"}</h2><p>{editing ? "Update your pending request." : "Submit a new member for approval."}</p></div></div><button type="button" className="member-close-btn" disabled={saving} aria-label="Close" onClick={closeForm}><X size={23}/></button></div>
+        <form onSubmit={handleSubmit}>
+          {error && <div className="member-form-error" role="alert">{error}</div>}
+          {[{name:"email",label:"Email Address",type:"email",maxLength:254},{name:"fullName",label:"Full Name",type:"text",maxLength:150},{name:"phoneNumber",label:"Phone Number",type:"tel",maxLength:13}].map(field => <div className="member-form-group" key={field.name}><label htmlFor={`invite-${field.name}`}>{field.label} <span>*</span></label><input id={`invite-${field.name}`} name={field.name} type={field.type} maxLength={field.maxLength} value={form[field.name]} onChange={change} disabled={saving} required autoComplete="off" placeholder={field.name === "phoneNumber" ? "09XXXXXXXXX" : `Enter ${field.label.toLowerCase()}`}/></div>)}
+           <div className="member-role-info"><p>The administrator will create the account and set its password upon approval. The new member starts with No Rank.</p></div>
+          <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={saving} onClick={closeForm}>Cancel</button><button type="submit" className="member-save-btn" disabled={saving}><UserPlus size={17}/>{saving ? "Saving..." : editing ? "Save Changes" : "Submit Request"}</button></div>
+        </form>
+      </div></div>}
+    </div>
+  );
+}
