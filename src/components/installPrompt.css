@@ -1,0 +1,120 @@
+.install-prompt-backdrop {
+  position: fixed;
+  z-index: 2000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(48, 29, 39, 0.48);
+  backdrop-filter: blur(4px);
+}
+
+.install-prompt {
+  position: relative;
+  width: min(100%, 390px);
+  padding: 34px 30px 26px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: 0 24px 70px rgba(48, 29, 39, 0.24);
+  text-align: center;
+  animation: install-prompt-appear 220ms ease-out;
+}
+
+.install-prompt-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+}
+
+.install-prompt-logo {
+  display: block;
+  width: 102px;
+  height: 102px;
+  margin: 0 auto 18px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  object-fit: cover;
+}
+
+.install-prompt-eyebrow {
+  margin-bottom: 8px;
+  color: var(--primary-dark);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.17em;
+}
+
+.install-prompt h2 {
+  margin-bottom: 10px;
+  color: var(--text-primary);
+  font-size: 29px;
+}
+
+.install-prompt-copy,
+.install-prompt-instructions {
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.install-prompt-instructions {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.install-prompt-action {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 22px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--primary-dark);
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.install-prompt-action:hover {
+  background: #a45b81;
+}
+
+.install-prompt-later {
+  margin-top: 15px;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+@keyframes install-prompt-appear {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .install-prompt {
+    animation: none;
+  }
+}

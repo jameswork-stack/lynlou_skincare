@@ -12,6 +12,7 @@ import {
 
 import ProtectedRoute from "./components/ProtectedRoute";
 import MainLayout from "./components/MainLayout";
+import InstallPrompt from "./components/InstallPrompt";
 
 // LOGIN
 import Login from "./pages/Login";
@@ -64,6 +65,7 @@ function HomeRedirect() {
 export default function App() {
   return (
     <BrowserRouter>
+      <InstallPrompt />
       <AuthProvider>
         <MemberAccessGuard>
         <Routes>
