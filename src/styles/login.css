@@ -333,3 +333,36 @@
     font-weight: 700;
   }
 }
+
+/* LOGIN BRAND LOGO */
+
+.login-card .login-icon {
+  width: 110px;
+  height: 110px;
+  margin: 0 auto 15px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* MOBILE RESPONSIVE */
+
+@media (max-width: 768px) {
+  .login-card .login-icon {
+    width: 90px;
+    height: 90px;
+    margin-bottom: 12px;
+  }
+}

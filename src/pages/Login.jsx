@@ -5,7 +5,6 @@ import { signInWithEmailAndPassword } from "firebase/auth";
 import {
   Eye,
   EyeOff,
-  Flower2,
 } from "lucide-react";
 
 import { auth } from "../firebase";
@@ -98,9 +97,6 @@ export default function Login() {
 
       <div className="login-form-panel">
         <div className="login-card">
-          <div className="login-icon">
-            <Flower2 size={35} strokeWidth={1.5} />
-          </div>
 
           <div className="login-brand-name">
             Lynlou Skin Essentials
