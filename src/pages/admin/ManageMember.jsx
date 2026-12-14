@@ -48,13 +48,28 @@ import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/manageMember.css";
 
-const RANKS = ["No Rank", "Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
+const RANKS = ["Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
 const getRank = (member) => member.rank ?? "No Rank";
 const nextRank = (member) => {
+  // Existing legacy profiles can still be promoted to the new starting rank.
+  if (getRank(member) === "No Rank") return "Reseller";
   const index = RANKS.indexOf(getRank(member));
   return index >= 0 ? RANKS[index + 1] : undefined;
 };
 
+const inviteStatus = status => ({ pending: "Pending", approved: "Approved", disapproved: "Disapproved", draft: "Not submitted" }[status] || "Unknown");
+const invitePrice = value => typeof value === "number" && Number.isFinite(value) ? new Intl.NumberFormat("en-PH", {style:"currency",currency:"PHP"}).format(value) : "—";
+const inviteReviewFields = ["fullName", "email", "phoneNumber", "inviterId", "teamName", "packageId", "packageName", "packagePrice"];
+// Package quantities are snapshotted at approval, never recalculated from later edits.
+const readPackageLines = (data, invite) => {
+  if (!data || data.packageName !== invite.packageName || data.price !== invite.packagePrice || !Array.isArray(data.products) || !data.products.length || data.products.length > 8) throw new Error("PACKAGE_CHANGED");
+  const seen = new Set();
+  return data.products.map(item => {
+    if (!item || typeof item.productId !== "string" || !item.productId || item.productId.includes("/") || seen.has(item.productId) || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 999) throw new Error("PACKAGE_CHANGED");
+    seen.add(item.productId);
+    return { productId: item.productId, quantity: item.quantity };
+  });
+};
 const initialForm = {
   fullName: "",
   email: "",
@@ -92,8 +107,65 @@ export default function ManageMember() {
   }, [role, user?.uid]);
 
   const [selectedInvite, setSelectedInvite] = useState(null);
+  const [packagePreview, setPackagePreview] = useState(null);
+  useEffect(() => {
+    let active = true;
+    setPackagePreview(null);
+    if (!selectedInvite?.packageId || role !== "admin") return;
+    (async () => {
+      try {
+        const snap = await getDocFromServer(doc(db, "packages", selectedInvite.packageId));
+        const lines = readPackageLines(snap.data(), selectedInvite);
+        const products = await Promise.all(lines.map(line => getDocFromServer(doc(db, "products", line.productId))));
+        if (products.some(product => !product.exists())) throw new Error("PACKAGE_CHANGED");
+        if (active) setPackagePreview({ invite: selectedInvite, lines, names: products.map(product => product.data().productName || product.id) });
+      } catch (err) {
+        console.error("Package preview:", err);
+        if (active) setPackagePreview({ invite: selectedInvite, error: "Package unavailable or changed. Review the package and invitation before approving." });
+      }
+    })();
+    return () => { active = false; };
+  }, [selectedInvite, role]);
+  const [inviteMenu, setInviteMenu] = useState(null);
+  const [viewInviteId, setViewInviteId] = useState(null);
+  const viewedInvite = requests.find(r => r.id === viewInviteId);
+  useEffect(() => {
+    if (!inviteMenu && !viewInviteId) return;
+    const close = () => setInviteMenu(null);
+    const key = e => { if (e.key === "Escape") { close(); setViewInviteId(null); } };
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("click", close); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); window.removeEventListener("keydown", key); };
+  }, [inviteMenu, viewInviteId]);
+  useEffect(() => { if (!showRequests || role !== "admin") { setInviteMenu(null); setViewInviteId(null); } }, [showRequests, role, user?.uid]);
+  const toggleInviteMenu = (e, request) => {
+    e.stopPropagation(); setActionMenu(null);
+    const rect = e.currentTarget.getBoundingClientRect();
+    setInviteMenu(old => old?.id === request.id ? null : {id:request.id, left:Math.max(8,Math.min(rect.right-180,window.innerWidth-188)), top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-150))});
+  };
+  const disapproveInvite = async request => {
+    setInviteMenu(null);
+    if (role !== "admin" || !user?.uid || request.status !== "pending" || request.requestType !== "adminCreatesAccount" || actionLock.current || savingRef.current || promotionRef.current || showForm) return;
+    if (!window.confirm(`Disapprove the invitation for ${request.fullName}? No account will be created.`)) return;
+    actionLock.current = true; setActionBusy(true); setApprovalError(""); setSuccess("");
+    try {
+      await runTransaction(db, async tx => {
+        const ref = doc(db, "memberInvites", request.id);
+        const snap = await tx.get(ref);
+        if (!snap.exists() || snap.data().status !== "pending" || snap.data().requestType !== "adminCreatesAccount" || inviteReviewFields.some(k => snap.data()[k] !== request[k])) throw new Error("REQUEST_CHANGED");
+        tx.update(ref, {status:"disapproved", disapprovedAt:serverTimestamp(), disapprovedBy:user.uid});
+      });
+      setSuccess(`Invitation for ${request.fullName} disapproved.`);
+    } catch (err) {
+      console.error("Disapprove invitation:", err);
+      setApprovalError(err.message === "REQUEST_CHANGED" ? "The request has changed. Review it again." : err.code === "permission-denied" ? "Permission denied. Publish the disapproval rule." : "Unable to confirm disapproval. Check the latest request status before retrying.");
+    } finally { actionLock.current = false; setActionBusy(false); }
+  };
   const approveInvite = (request) => {
-    if (role !== "admin" || savingRef.current || request.status !== "pending") return;
+    if (role !== "admin" || savingRef.current || actionLock.current || promotionRef.current || showForm || request.status !== "pending") return;
+    setInviteMenu(null); setViewInviteId(null);
     if (request.requestType !== "adminCreatesAccount") {
       setApprovalError("This is an old invitation with a pre-created Auth account. Resolve it using the previous approval workflow before migrating.");
       return;
@@ -117,6 +189,17 @@ export default function ManageMember() {
   const [memberFilter, setMemberFilter] = useState("all");
   const [rankFilter, setRankFilter] = useState("all");
   const [actionMenu, setActionMenu] = useState(null);
+  const [viewProfileId, setViewProfileId] = useState(null);
+  const viewedProfile = members.find(member => member.id === viewProfileId);
+  useEffect(() => {
+    setViewProfileId(null);
+  }, [role, user?.uid]);
+  useEffect(() => {
+    if (!viewProfileId) return;
+    const close = e => { if (e.key === "Escape") setViewProfileId(null); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [viewProfileId]);
   const [viewTeamId, setViewTeamId] = useState(null);
   const [teamSearch, setTeamSearch] = useState("");
 
@@ -205,7 +288,7 @@ export default function ManageMember() {
     const rect = e.currentTarget.getBoundingClientRect();
     setActionMenu(old => old?.id === member.id ? null : {
       id: member.id, left: Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218)),
-      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 290))
+      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 330))
     });
   };
 
@@ -351,10 +434,13 @@ export default function ManageMember() {
   const handleAddMember = async (e) => {
     e.preventDefault();
 
-    if (savingRef.current) return;
+    if (savingRef.current || actionLock.current || promotionRef.current) return;
 
     setError("");
     setSuccess("");
+    if (selectedInvite?.packageId && (packagePreview?.invite !== selectedInvite || !packagePreview.lines)) {
+      setError("Wait for a valid package preview before approving."); return;
+    }
 
     if (role !== "admin") {
       setError("Only administrators can add members.");
@@ -459,7 +545,7 @@ export default function ManageMember() {
         email: newUser.email || email,
         phoneNumber,
         role: "member",
-        rank: "No Rank",
+        rank: "Reseller",
         createdAt: serverTimestamp(),
       };
       if (selectedInvite) {
@@ -469,8 +555,19 @@ export default function ManageMember() {
           const existing = await transaction.get(profileRef);
           if (!invite.exists() || invite.data().status !== "pending" || invite.data().requestType !== "adminCreatesAccount" || existing.exists()) throw new Error("REQUEST_CHANGED");
           const data = invite.data();
-          if (data.email !== email || data.fullName !== fullName || data.phoneNumber !== phoneNumber) throw new Error("REQUEST_CHANGED");
-          transaction.set(profileRef, { ...newProfile, inviterId: data.inviterId, teamName: data.teamName, inviteRequestId: invite.id });
+          if (data.email !== email || data.fullName !== fullName || data.phoneNumber !== phoneNumber || inviteReviewFields.some(k => data[k] !== selectedInvite[k])) throw new Error("REQUEST_CHANGED");
+          let packageCredit = {};
+          if (data.packageId) {
+            const packageSnap = await transaction.get(doc(db, "packages", data.packageId));
+            const lines = readPackageLines(packageSnap.data(), data);
+            if (JSON.stringify(lines) !== JSON.stringify(packagePreview.lines)) throw new Error("PACKAGE_CHANGED");
+            for (const line of lines) {
+              const product = await transaction.get(doc(db, "products", line.productId));
+              if (!product.exists()) throw new Error("PACKAGE_CHANGED");
+            }
+            packageCredit = { packageRankProducts: lines };
+          }
+          transaction.set(profileRef, { ...newProfile, inviterId: data.inviterId, teamName: data.teamName, inviteRequestId: invite.id, ...packageCredit });
           transaction.update(inviteRef, { status: "approved", approvedAt: serverTimestamp(), approvedBy: user.uid, memberUid: newUser.uid });
         });
       } else {
@@ -552,6 +649,8 @@ export default function ManageMember() {
         }
       }
 
+      if (err.message === "PACKAGE_CHANGED") { setError("The package changed or contains unavailable products. Close and review the invitation again."); return; }
+      if (err.message === "REQUEST_CHANGED") { setError("The invitation changed or was already reviewed. Close this form and review the latest request."); return; }
       switch (err.code) {
         case "auth/email-already-in-use":
           setError("This email is already registered.");
@@ -786,8 +885,8 @@ export default function ManageMember() {
                     <td>{request.fullName}</td><td>{request.email}</td><td>{request.phoneNumber}</td>
                     <td>{request.teamName || members.find(m => m.id === request.inviterId)?.name || request.inviterId}</td>
                     <td>{formatDate(request.createdAt)}</td>
-                    <td><span className="member-role-badge">{request.status === "draft" ? "Not submitted" : request.status === "approved" ? "Approved" : "Pending"}</span></td>
-                    <td>{request.status === "pending" ? <button type="button" className="add-member-btn" disabled={saving || showForm} onClick={() => approveInvite(request)}><CheckCircle2 size={16}/>Approve</button> : "—"}</td>
+                    <td><span className="member-role-badge">{inviteStatus(request.status)}</span></td>
+                    <td><button type="button" aria-label={`Invitation actions for ${request.fullName}`} aria-expanded={inviteMenu?.id === request.id} disabled={saving || showForm || actionBusy || promoting} onClick={e => toggleInviteMenu(e, request)} style={{background:"transparent",border:0,padding:8,cursor:"pointer",color:"inherit"}}><MoreVertical size={20}/></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -796,6 +895,28 @@ export default function ManageMember() {
         </div>
       )}
 
+      {showRequests && role === "admin" && inviteMenu && (() => {
+        const request = requests.find(r => r.id === inviteMenu.id);
+        if (!request) return null;
+        const pending = request.status === "pending" && request.requestType === "adminCreatesAccount";
+        const style = {display:"flex",alignItems:"center",gap:8,width:"100%",border:0,background:"transparent",padding:10,cursor:"pointer",color:"#4a2c3a"};
+        return createPortal(<div onClick={e => e.stopPropagation()} style={{position:"fixed",left:inviteMenu.left,top:inviteMenu.top,width:180,maxHeight:`calc(100vh - ${inviteMenu.top + 8}px)`,overflowY:"auto",zIndex:10000,background:"white",border:"1px solid #f1d9e4",borderRadius:8,padding:4,boxShadow:"0 8px 24px #0002"}}>
+          {pending && <button type="button" style={{...style,color:"#397749"}} onClick={() => approveInvite(request)}><CheckCircle2 size={16}/> Approve</button>}
+          {pending && <button type="button" style={{...style,color:"#b91c1c"}} onClick={() => disapproveInvite(request)}><Ban size={16}/> Disapprove</button>}
+          <button type="button" style={style} onClick={() => {setInviteMenu(null);setViewInviteId(request.id);}}><Eye size={16}/> View</button>
+        </div>, document.body);
+      })()}
+      {showRequests && role === "admin" && viewInviteId && createPortal(
+        <div className="member-modal-overlay" onClick={() => setViewInviteId(null)}>
+          <div className="member-modal" role="dialog" aria-modal="true" aria-labelledby="invite-view-title" onClick={e => e.stopPropagation()} style={{maxHeight:"90vh",overflowY:"auto"}}>
+            <div className="member-modal-header"><div className="member-modal-title"><div className="member-modal-icon"><Eye size={23}/></div><div><h2 id="invite-view-title">Invitation Details</h2><p>Review the submitted invitation.</p></div></div><button type="button" autoFocus className="member-close-btn" aria-label="Close details" onClick={() => setViewInviteId(null)}><X size={23}/></button></div>
+            {viewedInvite ? <dl style={{display:"grid",gap:12,overflowWrap:"anywhere"}}>{[
+              ["Full Name",viewedInvite.fullName],["Email Address",viewedInvite.email],["Phone Number",viewedInvite.phoneNumber],["Team Name",viewedInvite.teamName],["Selected Package",viewedInvite.packageName || "No package recorded"],["Package Price",invitePrice(viewedInvite.packagePrice)],["Date Submitted",formatDate(viewedInvite.createdAt)],["Status",inviteStatus(viewedInvite.status)],["Date Reviewed",formatDate(viewedInvite.approvedAt || viewedInvite.disapprovedAt)]
+            ].map(([label,value]) => <div key={label} style={{padding:"10px 12px",border:"1px solid var(--border,#f1d9e4)",borderRadius:8}}><dt style={{fontSize:12,color:"var(--text-secondary,#8b6b79)"}}>{label}</dt><dd style={{margin:0,fontWeight:600}}>{value || "—"}</dd></div>)}</dl> : <p>Request no longer available.</p>}
+            <div className="member-modal-footer"><button type="button" className="member-cancel-btn" onClick={() => setViewInviteId(null)}>Close</button></div>
+          </div>
+        </div>, document.body
+      )}
       {/* TOTAL MEMBERS CARD */}
 
       <div className="member-summary">
@@ -903,17 +1024,7 @@ export default function ManageMember() {
                   <tr key={member.id}>
                     <td>{index + 1}</td>
 
-                    <td>
-                      <div className="member-name-cell">
-                        <div className="member-avatar">
-                          {(member.name || "M")
-                            .charAt(0)
-                            .toUpperCase()}
-                        </div>
-
-                        <span>{member.name}</span>
-                      </div>
-                    </td>
+                    <td>{member.name || "—"}</td>
 
                     <td>{member.email}</td>
                     <td>{member.phoneNumber || "—"}</td>
@@ -963,11 +1074,12 @@ export default function ManageMember() {
       </div>
 
       {memberActionError && !editMember && <div className="member-form-error" role="alert">{memberActionError}</div>}
-      {actionMenu && (() => {
+      {role === "admin" && actionMenu && (() => {
         const member = filteredMembers.find(m => m.id === actionMenu.id);
         if (!member) return null;
         const style = {display:"flex", alignItems:"center", gap:8, width:"100%", border:0, background:"transparent", padding:10, cursor:"pointer", color:"#4a2c3a"};
         return createPortal(<div onClick={e => e.stopPropagation()} style={{position:"fixed",left:actionMenu.left,top:actionMenu.top,width:210,maxHeight:`calc(100vh - ${actionMenu.top + 8}px)`,overflowY:"auto",zIndex:10000,background:"white",border:"1px solid #f1d9e4",borderRadius:8,padding:4,boxShadow:"0 8px 24px #0002"}}>
+          <button type="button" style={style} onClick={() => {setActionMenu(null);setViewProfileId(member.id);}}><Eye size={16}/> View Profile</button>
           {!requestsLoading && !requestsError && teamCounts.has(member.id) && (
             <button type="button" style={style} onClick={() => {
               setActionMenu(null);
@@ -982,6 +1094,49 @@ export default function ManageMember() {
           <button type="button" style={{...style,color:"#b91c1c"}} onClick={() => changeMember(member,"delete")}><Trash2 size={16}/> Delete</button>
         </div>, document.body);
       })()}
+      {/* VIEW MEMBER PROFILE - READ ONLY */}
+      {viewProfileId && role === "admin" && createPortal(
+        <div className="member-modal-overlay" onClick={() => setViewProfileId(null)}>
+          <div className="member-modal" role="dialog" aria-modal="true" aria-labelledby="view-profile-title"
+            onClick={e => e.stopPropagation()} style={{maxHeight:"90vh",overflowY:"auto",boxSizing:"border-box"}}>
+            <div className="member-modal-header">
+              <div className="member-modal-title">
+                <div className="member-modal-icon"><Eye size={23}/></div>
+                <div><h2 id="view-profile-title">Member Profile</h2><p>View registered member information.</p></div>
+              </div>
+              <button type="button" autoFocus className="member-close-btn" aria-label="Close profile" onClick={() => setViewProfileId(null)}><X size={23}/></button>
+            </div>
+            {loading || listError ? <p role="status">{listError || "Loading profile..."}</p> : !viewedProfile ? <p>This member is no longer registered.</p> : <>
+              <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:10,padding:20,border:"1px solid #e8d3a2",borderRadius:12,background:"#fff8eb",textAlign:"center",overflowWrap:"anywhere"}}>
+                <div style={{width:112,height:112,position:"relative",overflow:"hidden",borderRadius:"50%",border:"2px solid #c49a43",background:"#f5e5bd",display:"grid",placeItems:"center",color:"#805322",fontSize:40,fontWeight:600,flexShrink:0}}>
+                  <span aria-hidden="true">{(viewedProfile.name || "M").trim().charAt(0).toUpperCase() || "M"}</span>
+                  {typeof viewedProfile.profilePhoto === "string" && viewedProfile.profilePhoto.length <= 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(viewedProfile.profilePhoto) &&
+                    <img key={viewedProfile.profilePhoto} src={viewedProfile.profilePhoto} alt="Member profile photo" onError={e => {e.currentTarget.style.display="none";}} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>}
+                </div>
+                <h3 style={{margin:0,color:"#432a22"}}>{viewedProfile.name || "Member"}</h3>
+                <span className="member-role-badge">{getRank(viewedProfile)}</span>
+              </div>
+              <dl style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,180px),1fr))",gap:10,margin:"16px 0",overflowWrap:"anywhere"}}>
+                {[
+                  ["Full Name",viewedProfile.name],
+                  ["Email Address",viewedProfile.email],
+                  ["Phone Number",viewedProfile.phoneNumber],
+                  ["Role","Member"],
+                  ["Rank",getRank(viewedProfile)],
+                  ["Team Name",viewedProfile.teamName || "No team recorded"],
+                  ["Team Members",requestsLoading || requestsError ? "Unavailable" : String(teamCounts.get(viewedProfile.id) || 0)],
+                  ["Date Registered",formatDate(viewedProfile.createdAt)],
+                  ["Account Status",viewedProfile.blocked ? "Blocked" : "Active"]
+                ].map(([label,value]) => <div key={label} style={{padding:"10px 12px",border:"1px solid var(--border,#f1d9e4)",borderRadius:8,minWidth:0}}>
+                  <dt style={{fontSize:12,color:"var(--text-secondary,#8b6b79)"}}>{label}</dt>
+                  <dd style={{margin:"4px 0 0",fontWeight:600,color:label==="Account Status"?(viewedProfile.blocked?"#b91c1c":"#397749"):"inherit"}}>{value || "—"}</dd>
+                </div>)}
+              </dl>
+            </>}
+            <div className="member-modal-footer"><button type="button" className="member-cancel-btn" onClick={() => setViewProfileId(null)}>Close</button></div>
+          </div>
+        </div>, document.body
+      )}
       {editMember && <div className="member-modal-overlay" onClick={() => !actionBusy && setEditMember(null)}><div className="member-modal" role="dialog" aria-modal="true" aria-labelledby="edit-member-title" onClick={e => e.stopPropagation()}>
         <div className="member-modal-header"><h2 id="edit-member-title">Edit Member</h2><button type="button" className="member-close-btn" disabled={actionBusy} onClick={() => setEditMember(null)} aria-label="Close"><X size={23}/></button></div>
         <form onSubmit={saveEdit}>
@@ -1169,6 +1324,12 @@ export default function ManageMember() {
               </div>
 
               {selectedInvite && <div className="member-form-group"><label>Team Name</label><input readOnly value={selectedInvite.teamName || ""} /></div>}
+              {selectedInvite && <div className="member-form-group"><label>Selected Package</label><input readOnly value={selectedInvite.packageName || "No package recorded"}/><label style={{marginTop:12}}>Package Price</label><input readOnly value={invitePrice(selectedInvite.packagePrice)}/></div>}
+              {selectedInvite?.packageId && <div className="member-role-info" style={{display:"block"}}>
+                <strong>Package rank progress credit</strong>
+                {packagePreview?.invite !== selectedInvite ? <p>Loading included products...</p> : packagePreview.error ? <p role="alert">{packagePreview.error}</p> : <ul>{packagePreview.lines.map((line, index) => <li key={line.productId}>{packagePreview.names[index]} × {line.quantity}</li>)}</ul>}
+                <p>These quantities will count toward the new member's rank, not the inviter's. No sale is created.</p>
+              </div>}
               {/* PASSWORD */}
 
               <div className="member-form-group">
@@ -1272,7 +1433,7 @@ export default function ManageMember() {
                 <p>
                   This account will automatically be
                   assigned the <strong>Member</strong> role and
-                  starting rank of <strong>No Rank</strong>.
+                  starting rank of <strong>Reseller</strong>.
                 </p>
               </div>
 
@@ -1291,7 +1452,7 @@ export default function ManageMember() {
                 <button
                   type="submit"
                   className="member-save-btn"
-                  disabled={saving}
+                  disabled={saving || !!(selectedInvite?.packageId && (packagePreview?.invite !== selectedInvite || !packagePreview.lines))}
                 >
                   <UserPlus size={17} />
 

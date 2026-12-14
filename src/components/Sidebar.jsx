@@ -35,6 +35,11 @@ const adminLinks = [
     icon: Package,
   },
   {
+    name: "Packages",
+    path: "/admin/packages",
+    icon: Gift,
+  },
+  {
     name: "Orders",
     path: "/admin/orders",
     icon: ShoppingCart,
@@ -61,6 +66,11 @@ const memberLinks = [
     name: "My Order",
     path: "/member/my-order",
     icon: ClipboardList,
+  },
+  {
+  name: "Team Orders",
+  path: "/member/orders",
+  icon: ClipboardList,
   },
   {
     name: "Invite Member",
@@ -110,11 +120,6 @@ export default function Sidebar({
       >
         <div className="sidebar-header">
   <div className="sidebar-brand">
-    <Flower2
-      size={30}
-      strokeWidth={1.5}
-      className="sidebar-brand-icon"
-    />
 
     <div>
       <h2>Lynlou Skin Essentials</h2>
@@ -133,10 +138,12 @@ export default function Sidebar({
 
         <div className="sidebar-profile">
           <div className="profile-avatar">
-            {(profile?.name || user?.email || "U")
-              .charAt(0)
-              .toUpperCase()}
-          </div>
+          <img
+            src={`${import.meta.env.BASE_URL}lynlou-logo.png`}
+            alt="Lynlou Skin Essentials Logo"
+            className="sidebar-profile-logo"
+          />
+        </div>
 
           <div className="profile-info">
             <strong>

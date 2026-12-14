@@ -7,6 +7,7 @@ import {
   onSnapshot,
   serverTimestamp,
   deleteDoc,
+  updateDoc,
 } from "firebase/firestore";
 
 import {
@@ -19,6 +20,7 @@ import {
   MoreVertical,
   Pencil,
   Trash2,
+  Camera,
 } from "lucide-react";
 
 import { createPortal } from "react-dom";
@@ -26,6 +28,33 @@ import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/products.css";
+
+// Resize locally and encode a small JPEG data URL; no Firebase Storage.
+async function compressProductPhoto(file) {
+  if (!/^image\/(jpeg|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.type) || file.size > 20 * 1024 * 1024) throw new Error("Choose a supported image up to 20 MB.");
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !image.naturalWidth || !image.naturalHeight) throw new Error("Cannot decode this photo.");
+    const scale = 256 / Math.max(image.naturalWidth, image.naturalHeight);
+    const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.drawImage(image, (256-w)/2, (256-h)/2, w, h);
+    for (const quality of [0.85, 0.7, 0.5, 0.3]) {
+      const result = canvas.toDataURL("image/jpeg", quality);
+      if (result.startsWith("data:image/jpeg;base64,") && result.length <= 120000) return result;
+    }
+    throw new Error("Photo is too large after compression. Try another photo.");
+  } finally { URL.revokeObjectURL(url); }
+}
+const safePhoto = value => typeof value === "string" && value.length <= 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+
 
 const initialForm = {
   productName: "",
@@ -85,6 +114,27 @@ export default function Products() {
 
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const photoInput = useRef(null);
+  const [photoNotice, setPhotoNotice] = useState("");
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const editedPhoto = safePhoto(products.find(p => p.id === editing?.id)?.productPhoto);
+  const uploadProductPhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !editing || role !== "admin" || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true); setPhotoUploading(true); setError(""); setPhotoNotice("");
+    try {
+      const productPhoto = await compressProductPhoto(file);
+      await updateDoc(doc(db, "products", editing.id), { productPhoto, updatedAt: serverTimestamp() });
+      setPhotoNotice("Product picture saved. Other form changes still require Save Changes.");
+    } catch (err) {
+      console.error("Product photo upload:", err);
+      setError(err.code === "permission-denied" ? "Permission denied. Update your product Firestore rules." : err.message || "Unable to upload product picture.");
+    } finally {
+      savingRef.current = false; setSaving(false); setPhotoUploading(false);
+    }
+  };
 
   const [error, setError] = useState("");
   const [listError, setListError] = useState("");
@@ -149,6 +199,7 @@ export default function Products() {
   // OPEN ADD PRODUCT FORM
 
   const openForm = () => {
+    setPhotoNotice("");
     setEditing(null);
     setMenu(null);
     setForm(initialForm);
@@ -168,6 +219,7 @@ export default function Products() {
   };
 
   const openEdit = (product) => {
+    setPhotoNotice("");
     setMenu(null);
     setEditing(product);
     setError("");
@@ -452,8 +504,8 @@ export default function Products() {
 
                     <td>
                       <div className="product-name-cell">
-                        <div className="product-item-icon">
-                          <Package size={20} />
+                        <div className="product-item-icon" style={{overflow:"hidden",flexShrink:0,padding:0}}>
+                          {safePhoto(product.productPhoto) ? <img src={safePhoto(product.productPhoto)} alt="" loading="lazy" style={{width:"100%",height:"100%",objectFit:"contain",display:"block"}}/> : <Package size={20} />}
                         </div>
 
                         <span>{product.productName}</span>
@@ -561,6 +613,17 @@ export default function Products() {
                   {error}
                 </div>
               )}
+
+              {editing && <div className="product-form-group" style={{display:"grid",justifyItems:"center",gap:10,padding:16,border:"1px solid var(--border,#f1d9e4)",borderRadius:12}}>
+                <label htmlFor="product-photo">Product Picture</label>
+                <div style={{width:112,height:112,borderRadius:14,background:"#fff8fb",border:"1px solid #e8d3a2",display:"grid",placeItems:"center",overflow:"hidden"}}>
+                  {editedPhoto ? <img src={editedPhoto} alt="Current product" style={{width:"100%",height:"100%",objectFit:"contain"}}/> : <Package size={40}/>}
+                </div>
+                <input id="product-photo" type="file" accept="image/*" ref={photoInput} onChange={uploadProductPhoto} hidden disabled={saving} style={{display:"none"}}/>
+                <button type="button" className="product-save-btn" disabled={saving} onClick={()=>photoInput.current?.click()}><Camera size={18}/> {photoUploading ? "Uploading..." : "Attach Product Picture"}</button>
+                <small className="product-input-hint">Automatically compresses and saves the photo after selection.</small>
+                {photoNotice && <small role="status" style={{color:"#397749"}}>{photoNotice}</small>}
+              </div>}
 
               {/* PRODUCT NAME */}
 

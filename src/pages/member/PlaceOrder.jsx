@@ -4,7 +4,7 @@ import {
   collection,
   doc,
   onSnapshot,
-  addDoc,
+  runTransaction,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -49,6 +49,18 @@ const discountFor = (product, rank) => {
 };
 const discountedCents = (product, rank) => Math.max(0, toCents(product.price) - toCents(discountFor(product, rank)));
 
+// Display the compressed JPEG saved by the administrator in Firestore.
+function ProductPhoto({ photo, name, size = 45 }) {
+  const [failedPhoto, setFailedPhoto] = useState(null);
+  const valid = typeof photo === "string" && photo.length <= 120000 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(photo);
+  return valid && failedPhoto !== photo ? (
+    <img src={photo} alt={name || "Product"} loading="lazy" decoding="async"
+      onError={() => setFailedPhoto(photo)}
+      style={{ width: "100%", height: "100%", minHeight: 0, minWidth: 0, objectFit: "contain", display: "block", borderRadius: "inherit" }} />
+  ) : <Package size={size} strokeWidth={1.4} />;
+}
+
 export default function PlaceOrder() {
   const { user, role, profile } = useAuth();
 
@@ -64,13 +76,13 @@ export default function PlaceOrder() {
     setShowConfirm(false);
     if (!user?.uid || role !== "member") return;
     return onSnapshot(doc(db, "users", user.uid), (snapshot) => {
-      if (!snapshot.exists() || snapshot.data().role !== "member") {
-        setRankError("Member profile unavailable.");
+      if (!snapshot.exists() || snapshot.data().role !== "member" || snapshot.data().blocked === true) {
+        setRankError("Member profile unavailable or account blocked.");
         setRankProfile(null);
         return;
       }
       setRankError("");
-      setRankProfile({ uid: user.uid, rank: snapshot.data().rank || "No Rank", name: snapshot.data().name || "" });
+      setRankProfile({ uid: user.uid, rank: snapshot.data().rank ?? "No Rank", name: snapshot.data().name || "", leaderId: snapshot.data().inviterId || null });
     }, (err) => {
       console.error("Rank loading error:", err);
       setRankProfile(null);
@@ -291,6 +303,7 @@ export default function PlaceOrder() {
     return {
       productId: item.productId,
       productName: product?.productName || "Unavailable Product",
+      productPhoto: product?.productPhoto,
       quantity: item.quantity,
       unitPriceCents,
       originalCents,
@@ -386,42 +399,59 @@ export default function PlaceOrder() {
         subtotal: item.subtotal,
       }));
 
-      const orderRef = await addDoc(
-        collection(db, "orders"),
-        {
+      // Allocate a shared number and save the complete order atomically.
+      const counterRef = doc(db, "counters", "orders");
+      const orderId = await runTransaction(db, async transaction => {
+        const counter = await transaction.get(counterRef);
+        // A missing counter starts at zero. Existing malformed counters are never reset.
+        const lastNumber = counter.exists() ? counter.data().lastNumber : 0;
+        if (!Number.isSafeInteger(lastNumber) || lastNumber < 0 || lastNumber >= Number.MAX_SAFE_INTEGER) {
+          throw new Error("ORDER_COUNTER_INVALID");
+        }
+        const nextNumber = lastNumber + 1;
+        const id = `LSE${String(nextNumber).padStart(4, "0")}`;
+        const orderRef = doc(db, "orders", id);
+        transaction.set(counterRef, {
+          lastNumber: nextNumber,
+          lastOrderId: id,
+          updatedAt: serverTimestamp(),
+        });
+        transaction.set(orderRef, {
           memberId: user.uid,
           memberName: rankProfile?.name || "",
           memberEmail: user.email || "",
-
+          rank: memberRank,
+          leaderId: rankProfile.leaderId,
           items: orderItems,
-
-          totalQuantity: totalQuantity,
-          totalPrice: totalPrice,
-          totalCents: totalCents,
-
+          totalQuantity,
+          totalPrice,
+          totalCents,
           status: "pending",
           createdAt: serverTimestamp(),
+        });
+        for (let i = 0; i < orderItems.length; i += 3) {
+          const lines = orderItems.slice(i, i + 3);
+          transaction.set(doc(orderRef, "validation", String(i)), {
+            quantity: lines.reduce((sum, item) => sum + item.quantity, 0),
+            cents: lines.reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0),
+          });
         }
-      );
-
+        return id;
+      });
       setCart([]);
       setShowConfirm(false);
-
-      setSuccess(
-        `Order placed successfully! Order #${orderRef.id.slice(
-          0,
-          8
-        ).toUpperCase()}`
-      );
+      setSuccess(`Order placed successfully! Order #${orderId}`);
     } catch (err) {
       console.error("Order saving error:", err);
 
       setShowConfirm(false);
 
-      if (err.code === "permission-denied") {
+      if (err.message === "ORDER_COUNTER_INVALID") {
+        setCartError("The existing counters/orders lastNumber must be a non-negative integer below the maximum safe integer. Ask the administrator to correct it without resetting existing order numbers.");
+      } else if (err.code === "permission-denied") {
         setCartError(
-          "Unable to place order. Product prices may have changed " +
-          "or your account does not have permission."
+          "Checkout rejected by Firestore. Verify the new rules are published. " +
+          "Check the browser console for the original Firebase error."
         );
       } else {
         setCartError(
@@ -526,7 +556,7 @@ export default function PlaceOrder() {
                   {/* PRODUCT ICON */}
 
                   <div className="order-product-image">
-                    <Package size={45} strokeWidth={1.4} />
+                    <ProductPhoto photo={product.productPhoto} name={product.productName} />
                   </div>
 
                   {/* PRODUCT INFORMATION */}
@@ -620,7 +650,7 @@ export default function PlaceOrder() {
                     <div className="order-cart-item-top">
 
                       <div className="order-cart-item-icon">
-                        <Package size={21} />
+                        <ProductPhoto photo={item.productPhoto} name={item.productName} size={21} />
                       </div>
 
                       <div className="order-cart-item-info">
@@ -721,7 +751,7 @@ export default function PlaceOrder() {
               <span>{formatPrice(originalTotalCents / 100)}</span>
             </div>
 
-            <div className="order-summary-row"><span>Rank Discount Savings</span><span>−{formatPrice(savings)}</span></div>
+            <div className="order-summary-row"><span>Rank Total Profit</span><span>{formatPrice(savings)}</span></div>
             <div className="order-total-row">
               <span>Total Price</span>
 
@@ -797,7 +827,8 @@ export default function PlaceOrder() {
               </div>
 
               <div className="order-summary-row"><span>Rank</span><strong>{memberRank}</strong></div>
-              <div className="order-summary-row"><span>Discount Savings</span><strong>{formatPrice(savings)}</strong></div>
+              <div className="order-summary-row"><span>Order recipient</span><strong>{rankProfile?.leaderId ? "Your Team Leader" : "Administrator"}</strong></div>
+              <div className="order-summary-row"><span>Rank Total Profit</span><strong>{formatPrice(savings)}</strong></div>
               <div className="order-total-row">
                 <span>Total Price</span>
 

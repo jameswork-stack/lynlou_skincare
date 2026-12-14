@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useState, useEffect, useRef } from "react";
 
 import {
@@ -19,8 +20,8 @@ import {
   CheckCircle2,
   XCircle,
   Search,
-  ChevronDown,
-  ChevronUp,
+  MoreVertical,
+  Eye,
   CalendarDays,
   UserRound,
   Phone,
@@ -51,11 +52,13 @@ const formatDate = (timestamp) => {
   });
 };
 
+const formatOrderId = id => /^LSE[0-9]+$/.test(id) ? id : id.slice(0, 8).toUpperCase();
+
 const statusLabels = {
   pending: "Pending",
   approved: "Approved",
   completed: "Completed",
-  cancelled: "Cancelled",
+  cancelled: "Disapproved",
   rejected: "Rejected",
 };
 
@@ -77,15 +80,21 @@ async function reconcileMemberRank(memberId, productIds, completedOrders) {
       quantities.set(item.productId, Math.min(100, (quantities.get(item.productId) || 0) + item.quantity));
     }
   }
-  const eligible = RANK_TARGETS.reduce((level, target, index) =>
-    productIds.every(id => (quantities.get(id) || 0) >= target) ? index + 1 : level, 0);
+
   const memberRef = doc(db, "users", memberId);
   let promoted = null;
   // Each transaction advances one rank, matching existing security rules.
-  for (let i = 0; i < RANK_TARGETS.length && eligible > 0; i++) {
+  for (let i = 0; i < RANK_TARGETS.length; i++) {
     const next = await runTransaction(db, async transaction => {
       const snapshot = await transaction.get(memberRef);
       if (!snapshot.exists() || snapshot.data().role !== "member") return null;
+      const combined = new Map(quantities);
+      for (const item of Array.isArray(snapshot.data().packageRankProducts) ? snapshot.data().packageRankProducts : []) {
+        if (!item || typeof item.productId !== "string" || !item.productId || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
+        combined.set(item.productId, Math.min(100, (combined.get(item.productId) || 0) + item.quantity));
+      }
+      const eligible = RANK_TARGETS.reduce((level, target, index) =>
+        productIds.every(id => (combined.get(id) || 0) >= target) ? index + 1 : level, 0);
       const current = RANK_STAGES.indexOf(snapshot.data().rank ?? "No Rank");
       if (current < 0 || current >= eligible) return null;
       const rank = RANK_STAGES[current + 1];
@@ -110,7 +119,9 @@ async function syncOneMember(memberId) {
 export default function Orders() {
   const { user, role } = useAuth();
 
-  const [orders, setOrders] = useState([]);
+  const [allOrders, setOrders] = useState([]);
+  const [recipientFilter, setRecipientFilter] = useState("direct");
+  const orders = recipientFilter === "all" ? allOrders : allOrders.filter(order => !order.leaderId);
   const [memberPhones, setMemberPhones] = useState({});
   const [phonesLoading, setPhonesLoading] = useState(true);
   const [phonesError, setPhonesError] = useState(false);
@@ -119,8 +130,45 @@ export default function Orders() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const [expandedOrders, setExpandedOrders] =
-    useState({});
+  const [actionMenu, setActionMenu] = useState(null);
+  const [viewInfo, setViewInfo] = useState(null);
+  const menuRef = useRef(null);
+  const viewedOrder = orders.find(order => order.id === viewInfo?.id);
+
+  useEffect(() => {
+    if (!actionMenu) return;
+    const close = () => setActionMenu(null);
+    const key = e => { if (e.key === "Escape") { close(); menuRef.current?.focus(); } };
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", key);
+    };
+  }, [actionMenu]);
+  useEffect(() => {
+    setActionMenu(null); setViewInfo(null);
+  }, [recipientFilter, statusFilter, search, role, user?.uid]);
+  useEffect(() => {
+    if (!viewInfo) return;
+    const key = e => { if (e.key === "Escape") setViewInfo(null); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [viewInfo]);
+  const toggleMenu = (e, order) => {
+    e.stopPropagation();
+    menuRef.current = e.currentTarget;
+    const rect = e.currentTarget.getBoundingClientRect();
+    setActionMenu(old => old?.id === order.id ? null : {
+      id: order.id,
+      left: Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218)),
+      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220)),
+    });
+  };
 
   const [confirmAction, setConfirmAction] =
     useState(null);
@@ -142,9 +190,10 @@ export default function Orders() {
     setSyncingRanks(true);
     setRankNotice("");
     try {
-      const [products, completed] = await Promise.all([
+      const [products, completed, memberProfiles] = await Promise.all([
         getDocsFromServer(collection(db, "products")),
         getDocsFromServer(query(collection(db, "orders"), where("status", "==", "completed"))),
+        getDocsFromServer(query(collection(db, "users"), where("role", "==", "member"))),
       ]);
       const productIds = products.docs.map(d => d.id);
       const groups = new Map();
@@ -154,6 +203,7 @@ export default function Orders() {
         if (!groups.has(order.memberId)) groups.set(order.memberId, []);
         groups.get(order.memberId).push(order);
       });
+      memberProfiles.docs.forEach(d => { if (Array.isArray(d.data().packageRankProducts) && d.data().packageRankProducts.length && !groups.has(d.id)) groups.set(d.id, []); });
       let count = 0;
       let failed = 0;
       for (const [id, memberOrders] of groups) {
@@ -307,7 +357,7 @@ export default function Orders() {
       type: "completed",
     },
     {
-      title: "Cancelled",
+      title: "Disapproved",
       value: orders.filter(
         (order) => order.status === "cancelled"
       ).length,
@@ -349,13 +399,6 @@ export default function Orders() {
   // EXPAND ORDER DETAILS
   // =================================
 
-  const toggleOrder = (orderId) => {
-    setExpandedOrders((previous) => ({
-      ...previous,
-      [orderId]: !previous[orderId],
-    }));
-  };
-
   // =================================
   // OPEN CONFIRMATION MODAL
   // =================================
@@ -363,6 +406,7 @@ export default function Orders() {
   const openConfirmAction = (order, newStatus) => {
     if (updatingRef.current || rankSyncRef.current) return;
 
+    setActionMenu(null);
     setActionError("");
     setSuccess("");
 
@@ -470,9 +514,7 @@ export default function Orders() {
       }
 
       setSuccess(
-        `Order #${orderId
-          .slice(0, 8)
-          .toUpperCase()} was successfully ${newStatus}.` + (promotedRank ? ` Member promoted to ${promotedRank}!` : "")
+        `Order #${formatOrderId(orderId)} was successfully ${newStatus === "cancelled" ? "disapproved" : newStatus}.` + (promotedRank ? ` Member promoted to ${promotedRank}!` : "")
       );
 
       setConfirmAction(null);
@@ -510,14 +552,14 @@ export default function Orders() {
   const actionLabels = {
     approved: "Approve Order",
     completed: "Complete Order",
-    cancelled: "Cancel Order",
+    cancelled: "Disapprove Order",
   };
 
   const actionDescriptions = {
     approved: "This order will be marked as approved.",
     completed: "This order will be marked as completed.",
     cancelled:
-      "This order will be cancelled and cannot be restored from this page.",
+      "This order will be disapproved and cannot be restored from this page.",
   };
 
   return (
@@ -529,8 +571,7 @@ export default function Orders() {
         <h1 className="page-title">Orders</h1>
 
         <p>
-          Manage all orders from Lynlou Skin Essentials
-          members.
+          Manage direct orders and oversee team orders.
         </p>
       </div>
 
@@ -609,7 +650,7 @@ export default function Orders() {
         <div>
           <h2>Member Orders</h2>
 
-          <p>View and manage all submitted orders.</p>
+          <p>Direct orders are shown by default. Choose All Orders for team oversight.</p>
         </div>
 
         <div className="admin-orders-filters">
@@ -630,6 +671,10 @@ export default function Orders() {
             />
           </div>
 
+          <select className="admin-orders-filter-select" aria-label="Order recipient" value={recipientFilter} onChange={e => {setRecipientFilter(e.target.value); setActionMenu(null);}} disabled={updating || !!confirmAction}>
+            <option value="direct">Direct to Admin</option>
+            <option value="all">All Orders (Oversight)</option>
+          </select>
           {/* STATUS FILTER */}
 
           <select
@@ -648,7 +693,7 @@ export default function Orders() {
 
             <option value="completed">Completed</option>
 
-            <option value="cancelled">Cancelled</option>
+            <option value="cancelled">Disapproved</option>
 
             <option value="rejected">Rejected</option>
           </select>
@@ -689,8 +734,6 @@ export default function Orders() {
           </div>
         ) : (
           filteredOrders.map((order) => {
-            const isExpanded =
-              expandedOrders[order.id];
 
             return (
               <div
@@ -711,9 +754,7 @@ export default function Orders() {
                     <div>
                       <h3>
                         Order #
-                        {order.id
-                          .slice(0, 8)
-                          .toUpperCase()}
+                        {formatOrderId(order.id)}
                       </h3>
 
                       <div className="admin-order-date">
@@ -725,6 +766,7 @@ export default function Orders() {
 
                   </div>
 
+                  <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
                   <span
                     className={`admin-order-status ${order.status}`}
                   >
@@ -732,10 +774,73 @@ export default function Orders() {
                       "Unknown"}
                   </span>
 
+                    <button type="button" aria-label={`Actions for order ${order.id}`} aria-expanded={actionMenu?.id === order.id}
+                      onClick={e => toggleMenu(e, order)}
+                      style={{display:"inline-flex",alignItems:"center",justifyContent:"center",background:"transparent",border:0,padding:8,cursor:"pointer",color:"inherit"}}>
+                      <MoreVertical size={22}/>
+                    </button>
+                  </div>
+
                 </div>
 
-                {/* MEMBER INFORMATION */}
+                {/* ORDER TOTAL */}
 
+                <div className="admin-order-total-section">
+
+                  <div className="admin-order-total-items">
+                    <Package size={18} />
+
+                    <span>
+                      {order.totalQuantity || 0} items
+                    </span>
+                  </div>
+
+                  <div className="admin-order-total-price">
+
+                    <span>Total Price</span>
+
+                    <strong>
+                      {formatPrice(order.totalPrice)}
+                    </strong>
+
+                  </div>
+
+                </div>
+
+
+              </div>
+            );
+          })
+        )}
+
+      </div>
+
+      {/* Compact order action menu, outside scrolling containers. */}
+      {role === "admin" && actionMenu && (() => {
+        const order = filteredOrders.find(item => item.id === actionMenu.id);
+        if (!order) return null;
+        const allowed = allowedTransitions[order.status] || [];
+        const style = {display:"flex",alignItems:"center",gap:8,width:"100%",textAlign:"left",border:0,background:"transparent",padding:10,cursor:"pointer",color:"#4a2c3a",font:"inherit"};
+        const view = type => { setActionMenu(null); setViewInfo({id:order.id,type}); };
+        return createPortal(<div onClick={e => e.stopPropagation()} style={{position:"fixed",left:actionMenu.left,top:actionMenu.top,width:"min(210px, calc(100vw - 16px))",boxSizing:"border-box",maxHeight:`calc(100vh - ${actionMenu.top + 8}px)`,overflowY:"auto",zIndex:10000,background:"white",border:"1px solid #f1d9e4",borderRadius:8,padding:4,boxShadow:"0 8px 24px #0002"}}>
+          <button type="button" style={style} onClick={() => view("member")}><UserRound size={17}/> Member Information</button>
+          <button type="button" style={style} onClick={() => view("details")}><Eye size={17}/> View Order Details</button>
+          {allowed.includes("approved") && <button type="button" style={{...style,color:"#397749"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"approved")}><CheckCircle2 size={17}/> Approve Order</button>}
+          {allowed.includes("completed") && <button type="button" style={{...style,color:"#397749"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"completed")}><PackageCheck size={17}/> Complete Order</button>}
+          {allowed.includes("cancelled") && <button type="button" style={{...style,color:"#b91c1c"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"cancelled")}><XCircle size={17}/> Disapprove Order</button>}
+        </div>, document.body);
+      })()}
+      {role === "admin" && viewInfo && createPortal(
+        <div className="admin-order-modal-overlay" onClick={() => setViewInfo(null)}>
+          <div className="admin-order-modal" role="dialog" aria-modal="true" aria-labelledby="order-view-title" onClick={e => e.stopPropagation()}
+            style={{width:"min(720px, 94vw)",maxWidth:"720px",maxHeight:"90vh",overflowY:"auto",boxSizing:"border-box"}}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
+              <h2 id="order-view-title">{viewInfo.type === "member" ? "Member Information" : "Order Details"}</h2>
+              <button type="button" autoFocus aria-label="Close details" onClick={() => setViewInfo(null)} style={{background:"transparent",border:0,cursor:"pointer",color:"inherit"}}><X size={22}/></button>
+            </div>
+            {viewedOrder ? <>
+              <p>Order #{formatOrderId(viewedOrder.id)} · {statusLabels[viewedOrder.status] || "Unknown"}</p>
+              {viewInfo.type === "member" ? (
                 <div className="admin-order-member">
 
                   <div className="admin-order-member-icon">
@@ -746,45 +851,23 @@ export default function Orders() {
                     <span>Member Information</span>
 
                     <h4>
-                      {order.memberName ||
+                      {viewedOrder.memberName ||
                         "Unknown Member"}
                     </h4>
 
-                    <p>{order.memberEmail}</p>
+                    <p>{viewedOrder.memberEmail}</p>
                     <p style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
                       <Phone size={14} style={{ flexShrink: 0 }} />
                       <span style={{ marginBottom: 0, fontSize: "inherit" }}>
-                        Phone: {getPhoneLabel(order)}
+                        Phone: {getPhoneLabel(viewedOrder)}
                       </span>
                     </p>
                   </div>
 
                 </div>
 
-                {/* VIEW ORDER DETAILS BUTTON */}
 
-                <button
-                  type="button"
-                  className="admin-order-details-toggle"
-                  onClick={() => toggleOrder(order.id)}
-                  aria-expanded={!!isExpanded}
-                >
-                  <span>
-                    {isExpanded
-                      ? "Hide Order Details"
-                      : "View Order Details"}
-                  </span>
-
-                  {isExpanded ? (
-                    <ChevronUp size={19} />
-                  ) : (
-                    <ChevronDown size={19} />
-                  )}
-                </button>
-
-                {/* ORDER PRODUCT LIST */}
-
-                {isExpanded && (
+              ) : (
                   <div className="admin-order-card-body">
 
                     <div className="admin-order-table-wrapper">
@@ -802,7 +885,7 @@ export default function Orders() {
 
                         <tbody>
 
-                          {(order.items || []).map(
+                          {(viewedOrder.items || []).map(
                             (item, index) => (
                               <tr
                                 key={`${item.productId}-${index}`}
@@ -850,129 +933,38 @@ export default function Orders() {
 
                     <div className="admin-order-status-dates">
 
-                      {order.approvedAt && (
+                      {viewedOrder.approvedAt && (
                         <p>
                           <strong>Approved:</strong>{" "}
-                          {formatDate(order.approvedAt)}
+                          {formatDate(viewedOrder.approvedAt)}
                         </p>
                       )}
 
-                      {order.completedAt && (
+                      {viewedOrder.completedAt && (
                         <p>
                           <strong>Completed:</strong>{" "}
-                          {formatDate(order.completedAt)}
+                          {formatDate(viewedOrder.completedAt)}
                         </p>
                       )}
 
-                      {order.cancelledAt && (
+                      {viewedOrder.cancelledAt && (
                         <p>
-                          <strong>Cancelled:</strong>{" "}
-                          {formatDate(order.cancelledAt)}
+                          <strong>Disapproved:</strong>{" "}
+                          {formatDate(viewedOrder.cancelledAt)}
                         </p>
                       )}
 
                     </div>
 
                   </div>
-                )}
 
-                {/* ORDER TOTAL */}
-
-                <div className="admin-order-total-section">
-
-                  <div className="admin-order-total-items">
-                    <Package size={18} />
-
-                    <span>
-                      {order.totalQuantity || 0} items
-                    </span>
-                  </div>
-
-                  <div className="admin-order-total-price">
-
-                    <span>Total Price</span>
-
-                    <strong>
-                      {formatPrice(order.totalPrice)}
-                    </strong>
-
-                  </div>
-
-                </div>
-
-                {/* ACTION BUTTONS */}
-
-                {(order.status === "pending" ||
-                  order.status === "approved") && (
-                  <div className="admin-order-actions">
-
-                    {/* CANCEL ORDER */}
-
-                    <button
-                      type="button"
-                      className="admin-order-btn cancel"
-                      disabled={updating || syncingRanks}
-                      onClick={() =>
-                        openConfirmAction(
-                          order,
-                          "cancelled"
-                        )
-                      }
-                    >
-                      <XCircle size={18} />
-
-                      Cancel Order
-                    </button>
-
-                    {/* APPROVE ORDER */}
-
-                    {order.status === "pending" && (
-                      <button
-                        type="button"
-                        className="admin-order-btn approve"
-                        disabled={updating || syncingRanks}
-                        onClick={() =>
-                          openConfirmAction(
-                            order,
-                            "approved"
-                          )
-                        }
-                      >
-                        <CheckCircle2 size={18} />
-
-                        Approve Order
-                      </button>
-                    )}
-
-                    {/* COMPLETE ORDER */}
-
-                    {order.status === "approved" && (
-                      <button
-                        type="button"
-                        className="admin-order-btn complete"
-                        disabled={updating || syncingRanks}
-                        onClick={() =>
-                          openConfirmAction(
-                            order,
-                            "completed"
-                          )
-                        }
-                      >
-                        <PackageCheck size={18} />
-
-                        Complete Order
-                      </button>
-                    )}
-
-                  </div>
-                )}
-
-              </div>
-            );
-          })
-        )}
-
-      </div>
+              )}
+              {viewInfo.type === "details" && <p><strong>Total: {formatPrice(viewedOrder.totalPrice)}</strong> · {viewedOrder.totalQuantity || 0} items</p>}
+            </> : <p>This order is no longer available.</p>}
+            <div className="admin-order-modal-buttons"><button type="button" className="admin-order-back-btn" onClick={() => setViewInfo(null)}>Close</button></div>
+          </div>
+        </div>, document.body
+      )}
 
       {/* LIST FOOTER */}
 
@@ -1023,7 +1015,7 @@ export default function Orders() {
                 ? "approve"
                 : confirmAction.newStatus === "completed"
                 ? "complete"
-                : "cancel"}{" "}
+                : "disapprove"}{" "}
               this order?
             </p>
 
@@ -1034,9 +1026,7 @@ export default function Orders() {
 
                 <strong>
                   #
-                  {confirmAction.orderId
-                    .slice(0, 8)
-                    .toUpperCase()}
+                  {formatOrderId(confirmAction.orderId)}
                 </strong>
               </div>
 

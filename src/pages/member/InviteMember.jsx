@@ -6,7 +6,10 @@ import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import "../../styles/manageMember.css";
 
-const initialForm = { fullName: "", email: "", phoneNumber: "" };
+const initialForm = { fullName: "", email: "", phoneNumber: "", packageId: "" };
+
+const money = value => new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(value);
+const validPackage = p => typeof p.packageName === "string" && p.packageName.length > 0 && typeof p.price === "number" && Number.isFinite(p.price) && p.price >= 0;
 
 export default function InviteMember() {
   const { user, role, profile } = useAuth();
@@ -22,6 +25,22 @@ export default function InviteMember() {
   const busy = useRef(false);
   const [editing, setEditing] = useState(null);
   const [menu, setMenu] = useState(null);
+  const [packages, setPackages] = useState([]);
+  const [packagesLoading, setPackagesLoading] = useState(true);
+  const [packagesError, setPackagesError] = useState("");
+  useEffect(() => {
+    setPackages([]); setPackagesError("");
+    if (!user?.uid || role !== "member") { setPackagesLoading(false); return; }
+    setPackagesLoading(true);
+    return onSnapshot(collection(db, "packages"), snapshot => {
+      setPackages(snapshot.docs.map(d => ({ ...d.data(), id: d.id })).filter(validPackage).sort((a,b) => a.packageName.localeCompare(b.packageName)));
+      setPackagesLoading(false); setPackagesError("");
+    }, err => {
+      console.error("Package loading error:", err);
+      setPackages([]); setPackagesLoading(false); setPackagesError("Unable to load packages. Check Firestore permissions.");
+    });
+  }, [user?.uid, role]);
+  const selectedPackage = packages.find(p => p.id === form.packageId);
   const pendingRequests = requests.filter(r => r.status !== "approved");
   const teamMembers = requests.filter(r => r.status === "approved");
   const canChange = r => r.status === "pending" && r.requestType === "adminCreatesAccount" && r.inviterId === user?.uid;
@@ -54,7 +73,7 @@ export default function InviteMember() {
   const openEdit = request => {
     if (!canChange(request) || busy.current) return;
     setMenu(null); setEditing(request);
-    setForm({ fullName: request.fullName, email: request.email, phoneNumber: request.phoneNumber });
+    setForm({ fullName: request.fullName, email: request.email, phoneNumber: request.phoneNumber, packageId: request.packageId || "" });
     setError(""); setSuccess(""); setShowForm(true);
   };
   const checkPending = async (transaction, ref) => {
@@ -111,14 +130,19 @@ export default function InviteMember() {
       setError("Enter a valid name, email and Philippine mobile number."); return;
     }
     if (requests.some(r => r.id !== editing?.id && r.email?.toLowerCase() === email)) { setError("An invitation for this email already exists. Check your request list."); return; }
+    if (packagesLoading || packagesError || !selectedPackage) { setError("Please select an available package."); return; }
     busy.current = true; setSaving(true);
     try {
+      const packageSnap = await getDocFromServer(doc(db, "packages", selectedPackage.id));
+      const latest = packageSnap.data();
+      if (!packageSnap.exists() || !validPackage(latest) || latest.packageName !== selectedPackage.packageName || latest.price !== selectedPackage.price) throw new Error("PACKAGE_CHANGED");
+      const packageFields = { packageId: packageSnap.id, packageName: latest.packageName, packagePrice: latest.price };
       if (editing) {
         await runTransaction(db, async transaction => {
           const ref = doc(db, "memberInvites", editing.id);
           const current = await checkPending(transaction, ref);
-          if (["fullName", "email", "phoneNumber"].some(key => current[key] !== editing[key])) throw new Error("REQUEST_CHANGED");
-          transaction.update(ref, { fullName, email, phoneNumber });
+          if (["fullName", "email", "phoneNumber", "packageId", "packageName", "packagePrice"].some(key => current[key] !== editing[key])) throw new Error("REQUEST_CHANGED");
+          transaction.update(ref, { fullName, email, phoneNumber, ...packageFields });
         });
         reset(); setShowForm(false); setSuccess("Invitation updated.");
         return;
@@ -127,13 +151,13 @@ export default function InviteMember() {
       const teamName = inviter.data()?.name;
       if (!inviter.exists() || inviter.data().role !== "member" || typeof teamName !== "string" || !teamName.trim()) throw new Error("INVALID_TEAM");
       await addDoc(collection(db, "memberInvites"), {
-        fullName, email, phoneNumber, inviterId: user.uid, teamName,
+        fullName, email, phoneNumber, inviterId: user.uid, teamName, ...packageFields,
         requestType: "adminCreatesAccount", status: "pending", createdAt: serverTimestamp()
       });
       reset(); setShowForm(false); setSuccess("Invitation submitted. Awaiting admin approval.");
     } catch (err) {
       console.error("Invite submission error:", err);
-      setError(err.message === "REQUEST_CHANGED" ? "The request has changed or been approved. Close the form and check the latest list." : err.code === "permission-denied" ? "Permission denied. Ask the admin to publish the new invitation rules." : "Unable to submit the invitation. Check your request list before retrying.");
+      setError(err.message === "PACKAGE_CHANGED" ? "The package changed or is unavailable. Review the current package selection and try again." : err.message === "REQUEST_CHANGED" ? "The request has changed or been approved. Close the form and check the latest list." : err.code === "permission-denied" ? "Permission denied. Ask the admin to publish the new invitation rules." : "Unable to submit the invitation. Check your request list before retrying.");
     } finally { busy.current = false; setSaving(false); }
   };
 
@@ -161,11 +185,11 @@ export default function InviteMember() {
         </div>
         <div id="invite-request-table" hidden={!showRequests} style={{ display: showRequests ? undefined : "none" }}>
         {showRequests && <div className="member-table-wrapper"><table className="member-table" style={{ minWidth: 720 }}>
-          <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>{loading || listError || !pendingRequests.length ? <tr><td colSpan={6} className="member-empty">{loading ? "Loading requests..." : listError || "No invite requests yet."}</td></tr> : pendingRequests.map(r => <tr key={r.id}>
-            <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.createdAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td>
-            <td><span className="member-role-badge">{r.status === "approved" ? "Approved" : r.status === "draft" ? "Not submitted" : "Pending"}</span></td>
-            <td>{canChange(r) ? <button type="button" aria-label={`Actions for ${r.fullName}`} aria-expanded={menu?.id === r.id} disabled={saving} onClick={e => toggleMenu(e, r)} style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit", padding: 8 }}><MoreVertical size={20}/></button> : "Contact admin (old request)"}</td>
+          <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Package</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>{loading || listError || !pendingRequests.length ? <tr><td colSpan={7} className="member-empty">{loading ? "Loading requests..." : listError || "No invite requests yet."}</td></tr> : pendingRequests.map(r => <tr key={r.id}>
+            <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.packageName ? `${r.packageName} — ${money(r.packagePrice)}` : "—"}</td><td>{r.createdAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td>
+            <td><span className="member-role-badge">{r.status === "disapproved" ? "Disapproved" : r.status === "approved" ? "Approved" : r.status === "draft" ? "Not submitted" : "Pending"}</span></td>
+            <td>{canChange(r) ? <button type="button" aria-label={`Actions for ${r.fullName}`} aria-expanded={menu?.id === r.id} disabled={saving} onClick={e => toggleMenu(e, r)} style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit", padding: 8 }}><MoreVertical size={20}/></button> : r.status === "disapproved" ? "—" : "Contact admin (old request)"}</td>
           </tr>)}</tbody>
         </table></div>}
         </div>
@@ -173,9 +197,9 @@ export default function InviteMember() {
       <div className="member-list-card" style={{ marginTop: 24 }}>
         <div className="member-list-header"><div><h2>{profile?.name ? `Team ${profile.name}` : "My Team"}</h2><p>{teamMembers.length} approved members</p></div></div>
         <div className="member-table-wrapper"><table className="member-table" style={{ minWidth: 720 }}>
-          <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Date Approved</th><th>Status</th></tr></thead>
-          <tbody>{loading || listError || !teamMembers.length ? <tr><td colSpan={5} className="member-empty">{loading ? "Loading team..." : listError || "No approved team members yet."}</td></tr> : teamMembers.map(r => <tr key={r.id}>
-            <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.approvedAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td><td><span className="member-role-badge">Approved</span></td>
+          <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Package</th><th>Date Approved</th><th>Status</th></tr></thead>
+          <tbody>{loading || listError || !teamMembers.length ? <tr><td colSpan={6} className="member-empty">{loading ? "Loading team..." : listError || "No approved team members yet."}</td></tr> : teamMembers.map(r => <tr key={r.id}>
+            <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.packageName ? `${r.packageName} — ${money(r.packagePrice)}` : "—"}</td><td>{r.approvedAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td><td><span className="member-role-badge">Approved</span></td>
           </tr>)}</tbody>
         </table></div>
       </div>
@@ -192,8 +216,18 @@ export default function InviteMember() {
         <form onSubmit={handleSubmit}>
           {error && <div className="member-form-error" role="alert">{error}</div>}
           {[{name:"email",label:"Email Address",type:"email",maxLength:254},{name:"fullName",label:"Full Name",type:"text",maxLength:150},{name:"phoneNumber",label:"Phone Number",type:"tel",maxLength:13}].map(field => <div className="member-form-group" key={field.name}><label htmlFor={`invite-${field.name}`}>{field.label} <span>*</span></label><input id={`invite-${field.name}`} name={field.name} type={field.type} maxLength={field.maxLength} value={form[field.name]} onChange={change} disabled={saving} required autoComplete="off" placeholder={field.name === "phoneNumber" ? "09XXXXXXXXX" : `Enter ${field.label.toLowerCase()}`}/></div>)}
-           <div className="member-role-info"><p>The administrator will create the account and set its password upon approval. The new member starts with No Rank.</p></div>
-          <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={saving} onClick={closeForm}>Cancel</button><button type="submit" className="member-save-btn" disabled={saving}><UserPlus size={17}/>{saving ? "Saving..." : editing ? "Save Changes" : "Submit Request"}</button></div>
+          <div className="member-form-group">
+            <label htmlFor="invite-package">Select Package <span>*</span></label>
+            <select id="invite-package" name="packageId" value={form.packageId} onChange={change} required disabled={saving || packagesLoading || !!packagesError || !packages.length} style={{width:"100%",padding:12,border:"1px solid var(--border, #f1d9e4)",borderRadius:8,background:"var(--surface, #fff)",color:"var(--text-primary, #4a2c3a)",font:"inherit",boxSizing:"border-box"}}>
+              <option value="">{packagesLoading ? "Loading packages..." : packages.length ? "Choose a package" : "No packages available"}</option>
+              {form.packageId && !selectedPackage && <option value={form.packageId} disabled>Previously selected package unavailable</option>}
+              {packages.map(p => <option key={p.id} value={p.id}>{p.packageName} — {money(p.price)}</option>)}
+            </select>
+            {packagesError && <small role="alert">{packagesError}</small>}
+            {selectedPackage && <p style={{marginTop:8,color:"#b80961",fontWeight:700}}>Package Price: {money(selectedPackage.price)}</p>}
+          </div>
+           <div className="member-role-info"><p>The administrator will create the account and set its password upon approval. The new member starts as a Reseller.</p></div>
+          <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={saving} onClick={closeForm}>Cancel</button><button type="submit" className="member-save-btn" disabled={saving || packagesLoading || !!packagesError || !selectedPackage}><UserPlus size={17}/>{saving ? "Saving..." : editing ? "Save Changes" : "Submit Request"}</button></div>
         </form>
       </div></div>}
     </div>

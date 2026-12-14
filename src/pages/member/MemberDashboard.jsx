@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import {
   collection,
@@ -6,6 +6,8 @@ import {
   where,
   doc,
   onSnapshot,
+  updateDoc,
+  serverTimestamp,
 } from "firebase/firestore";
 
 import {
@@ -14,6 +16,8 @@ import {
   PackageCheck,
   Target,
   Medal,
+  Pencil,
+  Camera,
   Trophy,
   ChevronDown,
   ChevronUp,
@@ -26,6 +30,31 @@ import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/memberDashboard.css";
 
+// Resize locally and encode a small JPEG data URL; no Firebase Storage.
+async function compressProfilePhoto(file) {
+  if (!/^image\/(jpeg|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.type) || file.size > 20 * 1024 * 1024) throw new Error("Choose a supported image up to 20 MB.");
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !image.naturalWidth || !image.naturalHeight) throw new Error("Cannot decode this photo.");
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.drawImage(image, (image.naturalWidth-side)/2, (image.naturalHeight-side)/2, side, side, 0, 0, 256, 256);
+    for (const quality of [0.85, 0.7, 0.5, 0.3]) {
+      const result = canvas.toDataURL("image/jpeg", quality);
+      if (result.startsWith("data:image/jpeg;base64,") && result.length <= 120000) return result;
+    }
+    throw new Error("Photo is too large after compression. Try another photo.");
+  } finally { URL.revokeObjectURL(url); }
+}
+const safePhoto = value => typeof value === "string" && value.length <= 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+
 const rankTargets = {
   "No Rank": { quantity: 5, next: "Reseller" },
   Reseller: { quantity: 10, next: "Dealer Tier 2" },
@@ -35,11 +64,68 @@ const rankTargets = {
 };
 
 export default function MemberDashboard() {
-  const { user, role, profile } = useAuth();
+  const { user, role } = useAuth();
+  const [liveProfile, setLiveProfile] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({name:"",phoneNumber:""});
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const [profileNotice, setProfileNotice] = useState("");
+  const lock = useRef(false);
+  const fileInput = useRef(null);
+  const activeUid = useRef(null);
+  const currentProfile = liveProfile?.uid === user?.uid && role === "member" ? liveProfile : null;
+  const photo = safePhoto(currentProfile?.profilePhoto);
+  const initial = (currentProfile?.name?.trim() || "Member").charAt(0).toUpperCase();
+  useEffect(() => {
+    activeUid.current = user?.uid || null;
+    setEditing(false); setProfileError(""); setProfileNotice("");
+    return () => { activeUid.current = null; };
+  }, [user?.uid, role]);
+  const openEditor = () => {
+    if (!currentProfile || lock.current || rankError) return;
+    setForm({name:currentProfile.name || "",phoneNumber:currentProfile.phoneNumber || ""});
+    setProfileError(""); setProfileNotice(""); setEditing(true);
+  };
+  const closeEditor = () => { if (!lock.current) setEditing(false); };
+  useEffect(() => {
+    if (!editing) return;
+    const key = e => { if (e.key === "Escape" && !lock.current) setEditing(false); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [editing]);
+  const uploadPhoto = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !currentProfile || lock.current) return;
+    const uid = user.uid;
+    lock.current = true; setProfileBusy(true); setProfileError(""); setProfileNotice("");
+    try {
+      const profilePhoto = await compressProfilePhoto(file);
+      if (activeUid.current !== uid) return;
+      await updateDoc(doc(db,"users",uid), {profilePhoto, updatedAt:serverTimestamp()});
+      if (activeUid.current === uid) setProfileNotice("Profile photo saved.");
+    } catch (err) {
+      if (activeUid.current === uid) setProfileError(err.code === "permission-denied" ? "Permission denied. Publish the profile edit Firestore rule." : err.message || "Unable to save photo.");
+    } finally { lock.current = false; setProfileBusy(false); }
+  };
+  const saveProfile = async e => {
+    e.preventDefault();
+    if (!currentProfile || lock.current) return;
+    const name = form.name.trim(), phoneNumber = form.phoneNumber.trim(), uid = user.uid;
+    if (!name || name.length > 150 || !/^(09[0-9]{9}|\+639[0-9]{9})$/.test(phoneNumber)) { setProfileError("Enter your name and a valid Philippine phone number."); return; }
+    lock.current = true; setProfileBusy(true); setProfileError(""); setProfileNotice("");
+    try {
+      await updateDoc(doc(db,"users",uid), {name,phoneNumber,updatedAt:serverTimestamp()});
+      if (activeUid.current === uid) {setProfileNotice("Profile updated."); setEditing(false);}
+    } catch(err) { if(activeUid.current === uid) setProfileError(err.code === "permission-denied" ? "Permission denied. Publish the profile edit Firestore rule." : "Unable to save profile. Check your connection."); }
+    finally {lock.current = false; setProfileBusy(false);}
+  };
 
   const [products, setProducts] = useState([]);
   const [completedOrders, setCompletedOrders] = useState([]);
 
+  const [packageRankProducts, setPackageRankProducts] = useState([]);
   const [memberRank, setMemberRank] = useState("No Rank");
 
   const [rankLoading, setRankLoading] = useState(true);
@@ -57,6 +143,8 @@ export default function MemberDashboard() {
   // =================================
 
   useEffect(() => {
+    setLiveProfile(null);
+    setPackageRankProducts([]);
     setMemberRank("No Rank");
     setRankError("");
     setRankLoading(true);
@@ -69,17 +157,23 @@ export default function MemberDashboard() {
     const unsubscribe = onSnapshot(
       doc(db, "users", user.uid),
       (snapshot) => {
-        if (snapshot.exists()) {
+        if (snapshot.exists() && snapshot.data().role === "member" && snapshot.data().blocked !== true) {
+          setLiveProfile({...snapshot.data(), uid:user.uid});
+          setPackageRankProducts(Array.isArray(snapshot.data().packageRankProducts) ? snapshot.data().packageRankProducts : []);
           setMemberRank(
             snapshot.data().rank ?? "No Rank"
           );
           setRankError("");
         } else {
+          setLiveProfile(null);
+          setPackageRankProducts([]);
           setRankError("Member profile not found.");
         }
         setRankLoading(false);
       },
       (error) => {
+        setLiveProfile(null);
+        setPackageRankProducts([]);
         console.error("Rank loading error:", error);
         setRankError("Unable to load rank.");
         setRankLoading(false);
@@ -201,6 +295,12 @@ export default function MemberDashboard() {
 
   let totalPurchasedQuantity = 0;
 
+  let packageQuantity = 0;
+  for (const item of packageRankProducts) {
+    if (!item || typeof item.productId !== "string" || !item.productId || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
+    purchasedQuantities.set(item.productId, (purchasedQuantities.get(item.productId) || 0) + item.quantity);
+    packageQuantity += item.quantity;
+  }
   completedOrders.forEach((order) => {
     const items = Array.isArray(order.items)
       ? order.items
@@ -347,24 +447,44 @@ export default function MemberDashboard() {
   return (
     <div className="member-dashboard-page">
 
-      <header className="md-hero">
+      <header className="md-hero md-profile-hero">
         <div className="md-brand">
-          <span>LYNLOU</span>
-          <small>SKIN ESSENTIALS</small>
-          <i aria-hidden="true" />
+          <img className="md-profile-logo" src={`${import.meta.env.BASE_URL}lynlou-logo.png`} alt="Lynlou logo" />
+          <span>LYNLOU</span><small>SKIN ESSENTIALS</small>
         </div>
-        <div className="md-welcome">
-          <div className="md-avatar" aria-hidden="true">
-            {(profile?.name?.trim() || "Member").charAt(0).toUpperCase()}
+        <div className="md-profile-person">
+          <div className="md-profile-avatar-column">
+            <div className="md-avatar">{photo ? <img src={photo} alt="Your profile"/> : initial}</div>
+            <button type="button" className="md-edit-profile" disabled={!currentProfile || profileBusy} onClick={openEditor}><Pencil size={15}/> Edit Profile</button>
           </div>
           <div className="md-welcome-info">
-            <p>Welcome back,</p>
-            <h1>{profile?.name || "Member"}</h1>
-            <span className="md-rank-badge"><Medal size={19} />{rankLoading ? "Loading..." : rankError ? "Rank unavailable" : memberRank}</span>
-            <small>Member Dashboard · Lynlou Skin Essentials</small>
+            <h1>{currentProfile?.name || "Member"}</h1>
+            <p>{currentProfile?.phoneNumber || "No phone number"}</p>
+            <span className="md-rank-badge"><Medal size={19}/>{rankLoading ? "Loading..." : rankError ? "Rank unavailable" : memberRank}</span>
+            {!rankLoading && !rankError && packageQuantity > 0 && <p className="md-package-note">Rank progress includes {packageQuantity} pcs from your approved registration package.</p>}
           </div>
         </div>
       </header>
+      {!editing && profileNotice && <p className="md-profile-notice" role="status">{profileNotice}</p>}
+      {editing && currentProfile && <div className="md-profile-overlay" onClick={closeEditor}>
+        <section className="md-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="md-edit-title" onClick={e=>e.stopPropagation()}>
+          <div className="md-profile-dialog-head"><h2 id="md-edit-title">Edit Profile</h2><button type="button" aria-label="Close" disabled={profileBusy} onClick={closeEditor}><X size={22}/></button></div>
+          <div className="md-profile-upload">
+            <div className="md-avatar">{photo ? <img src={photo} alt="Your profile"/> : initial}</div>
+            <input type="file" accept="image/*" ref={fileInput} onChange={uploadPhoto} hidden disabled={profileBusy}/>
+            <button type="button" className="md-edit-profile" disabled={profileBusy} onClick={()=>fileInput.current?.click()}><Camera size={17}/> {profileBusy ? "Saving..." : "Upload Photo"}</button>
+            <small>Photo saves automatically after selection.</small>
+          </div>
+          {profileError && <p className="md-profile-error" role="alert">{profileError}</p>}
+          {profileNotice && <p className="md-profile-notice" role="status">{profileNotice}</p>}
+          <form className="md-profile-form" onSubmit={saveProfile}>
+            <label htmlFor="md-profile-name">Full Name</label><input id="md-profile-name" autoFocus value={form.name} required maxLength={150} disabled={profileBusy} onChange={e=>setForm(f=>({...f,name:e.target.value}))}/>
+            <label htmlFor="md-profile-phone">Phone Number</label><input id="md-profile-phone" type="tel" autoComplete="tel" required maxLength={13} value={form.phoneNumber} disabled={profileBusy} onChange={e=>setForm(f=>({...f,phoneNumber:e.target.value}))}/>
+            <small>09XXXXXXXXX or +639XXXXXXXXX</small>
+            <div className="md-profile-footer"><button type="button" disabled={profileBusy} onClick={closeEditor}>Close</button><button type="submit" disabled={profileBusy}>{profileBusy ? "Saving..." : "Save Changes"}</button></div>
+          </form>
+        </section>
+      </div>}
 
       {/* LOADING AND ERROR */}
 
