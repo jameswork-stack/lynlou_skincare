@@ -34,7 +34,9 @@ export default function Rewards() {
     <div className="rewards-page">
       <h1 className="page-title">Rewards</h1>
       <p className="rw-subtitle">View your rewards from Lynlou Skin Essentials.</p>
-      <section className="rw-summary"><span className="rw-icon"><Trophy size={28}/></span><div><p>Total Rewards</p><strong>{loading || error || !valid ? "—" : rewards.length}</strong></div></section>
+      <section className="rw-summary">
+        <div className="rw-summary-content"><span className="rw-icon"><Trophy size={28}/></span><div><p>Total Rewards</p><strong>{loading || error || !valid ? "—" : rewards.length}</strong></div></div>
+      </section>
       <section className="rw-list"><h2>My Rewards</h2>
         {!valid ? <p className="rw-empty">Sign in with a member account to view rewards.</p> : loading ? <p className="rw-empty" role="status">Loading rewards...</p> : error ? <p className="rw-empty" role="alert">{error}</p> : !rewards.length ? <p className="rw-empty">No rewards yet. Rewards assigned by the administrator will appear here.</p> : <div className="rw-grid">{rewards.map(reward => <article className="rw-card" key={reward.id}>
           <span className="rw-icon"><Gift size={25}/></span><div className="rw-content"><h3>{reward.rewardName}</h3><p>{reward.rewardDetails}</p><span className="rw-date"><CalendarDays size={15}/> Awarded: {formatDate(reward.createdAt)}</span></div>

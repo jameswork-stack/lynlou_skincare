@@ -14,6 +14,8 @@ import {
   ShoppingBag,
   Package,
   PackageCheck,
+  Wallet,
+  Users,
   Target,
   Medal,
   Pencil,
@@ -124,6 +126,38 @@ export default function MemberDashboard() {
 
   const [products, setProducts] = useState([]);
   const [completedOrders, setCompletedOrders] = useState([]);
+  const [ordersOwner, setOrdersOwner] = useState(null);
+  const [groupData, setGroupData] = useState(null);
+
+  // Read only invitations and orders assigned to this team leader.
+  useEffect(() => {
+    setGroupData(null);
+    if (!user?.uid || role !== "member") return;
+    const uid = user.uid;
+    let active = true;
+    const sources = {
+      invites: query(collection(db, "memberInvites"), where("inviterId", "==", uid)),
+      orders: query(collection(db, "orders"), where("leaderId", "==", uid)),
+    };
+    const stops = Object.entries(sources).map(([key, source]) => onSnapshot(source, snapshot => {
+      if (!active) return;
+      setGroupData(prev => ({
+        ...(prev?.uid === uid ? prev : { uid }),
+        [key]: snapshot.docs.map(d => ({ ...d.data(), id: d.id })),
+        [key + "Error"]: "",
+      }));
+    }, err => {
+      if (!active) return;
+      console.error(`Group sales ${key}:`, err);
+      setGroupData(prev => ({
+        ...(prev?.uid === uid ? prev : { uid }),
+        [key]: null,
+        [key + "Error"]: "Unable to load group sales. Check connection and Firestore permissions.",
+      }));
+    }));
+    return () => { active = false; stops.forEach(stop => stop()); };
+  }, [user?.uid, role]);
+
 
   const [packageRankProducts, setPackageRankProducts] = useState([]);
   const [memberRank, setMemberRank] = useState("No Rank");
@@ -238,6 +272,7 @@ export default function MemberDashboard() {
 
   useEffect(() => {
     setCompletedOrders([]);
+    setOrdersOwner(null);
     setOrdersError("");
     setShowRequirements(false);
 
@@ -271,6 +306,7 @@ export default function MemberDashboard() {
         );
 
         setCompletedOrders(completed);
+        setOrdersOwner(user.uid);
         setOrdersLoading(false);
         setOrdersError("");
       },
@@ -417,6 +453,49 @@ export default function MemberDashboard() {
   // SUMMARY CARDS
   // =================================
 
+  // Personal sales use only this member's completed order records.
+  const personalSales = completedOrders.reduce((result, order) => {
+    if (order.memberId !== user?.uid || order.status !== "completed") return result;
+    const cents = Number.isSafeInteger(order.totalCents) && order.totalCents >= 0
+      ? order.totalCents
+      : typeof order.totalPrice === "number" && order.totalPrice >= 0 &&
+        Number.isSafeInteger(Math.round(order.totalPrice * 100))
+        ? Math.round(order.totalPrice * 100) : null;
+    if (cents === null) result.invalid++;
+    else result.cents += cents;
+    return result;
+  }, { cents: 0, invalid: 0 });
+  const personalSalesReady = role === "member" && !!currentProfile &&
+    ordersOwner === user?.uid && !ordersLoading && !ordersError && !rankError;
+  const personalSalesLabel = new Intl.NumberFormat("en-PH", {
+    style: "currency", currency: "PHP"
+  }).format(personalSales.cents / 100);
+
+  // Group sales = own completed orders + approved direct invitees' completed orders.
+  const currentGroup = groupData?.uid === user?.uid ? groupData : null;
+  const groupError = currentGroup?.invitesError || currentGroup?.ordersError || "";
+  const approvedMemberIds = new Set((currentGroup?.invites || [])
+    .filter(r => r.status === "approved" && r.inviterId === user?.uid &&
+      typeof r.memberUid === "string" && r.memberUid && r.memberUid !== user?.uid)
+    .map(r => r.memberUid));
+  const teamSales = (currentGroup?.orders || []).reduce((result, order) => {
+    if (order.status !== "completed" || order.leaderId !== user?.uid ||
+      !approvedMemberIds.has(order.memberId)) return result;
+    const cents = Number.isSafeInteger(order.totalCents) && order.totalCents >= 0
+      ? order.totalCents
+      : typeof order.totalPrice === "number" && order.totalPrice >= 0 &&
+        Number.isSafeInteger(Math.round(order.totalPrice * 100))
+        ? Math.round(order.totalPrice * 100) : null;
+    if (cents === null) result.invalid++;
+    else result.cents += cents;
+    return result;
+  }, { cents: 0, invalid: 0 });
+  const groupSalesReady = personalSalesReady && !groupError &&
+    Array.isArray(currentGroup?.invites) && Array.isArray(currentGroup?.orders);
+  const groupSalesLabel = new Intl.NumberFormat("en-PH", {
+    style: "currency", currency: "PHP"
+  }).format((personalSales.cents + teamSales.cents) / 100);
+
   const summaryCards = [
     {
       title: "Completed Orders",
@@ -446,6 +525,12 @@ export default function MemberDashboard() {
 
   return (
     <div className="member-dashboard-page">
+
+      <img
+        className="md-banner"
+        src={`${import.meta.env.BASE_URL}lynlou-rewards-banner.png`}
+        alt="Lynlou personal sales and group sales rewards"
+      />
 
       <header className="md-hero md-profile-hero">
         <div className="md-brand">
@@ -485,6 +570,35 @@ export default function MemberDashboard() {
           </form>
         </section>
       </div>}
+
+      {/* PERSONAL AND GROUP SALES — above rank progress */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 12, width: "100%" }}>
+      <div className="dashboard-summary-card" style={{ width: "100%", boxSizing: "border-box" }}>
+        <div className="dashboard-summary-icon completed">
+          <Wallet size={26} />
+        </div>
+        <div className="dashboard-summary-info">
+          <p>Total Personal Sales</p>
+          <h2>{personalSalesReady ? personalSalesLabel : "—"}</h2>
+        </div>
+      </div>
+        <div className="dashboard-summary-card" style={{ width: "100%", boxSizing: "border-box" }}>
+          <div className="dashboard-summary-icon completed"><Users size={26} /></div>
+          <div className="dashboard-summary-info">
+            <p>Total Group Sales</p>
+            <h2>{groupSalesReady ? groupSalesLabel : "—"}</h2>
+            <small>Your sales + approved direct members</small>
+          </div>
+        </div>
+      </div>
+      {groupError && <p className="md-profile-error" role="alert">{groupError}</p>}
+      {groupSalesReady && teamSales.invalid > 0 && <p className="md-profile-error" role="status">{teamSales.invalid} team order(s) have invalid amounts and are excluded from Total Group Sales.</p>}
+      {personalSalesReady && personalSales.invalid > 0 && (
+        <p className="md-profile-error" role="status">
+          {personalSales.invalid} completed order(s) have invalid amounts and are excluded from Total Personal Sales.
+        </p>
+      )}
+
 
       {/* LOADING AND ERROR */}
 

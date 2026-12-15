@@ -33,7 +33,7 @@
 }
 
 .sidebar-header h2 {
-  font-family: Georgia, serif;
+  font-family: Tahoma, Arial, sans-serif;
   font-size: 22px;
   font-weight: 400;
   color: var(--primary-dark);
@@ -73,7 +73,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: Georgia, serif;
+  font-family: Tahoma, Arial, sans-serif;
   font-size: 20px;
 }
 

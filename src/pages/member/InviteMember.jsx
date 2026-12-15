@@ -40,6 +40,20 @@ export default function InviteMember() {
       setPackages([]); setPackagesLoading(false); setPackagesError("Unable to load packages. Check Firestore permissions.");
     });
   }, [user?.uid, role]);
+  const [products, setProducts] = useState({});
+  const [productStatus, setProductStatus] = useState("loading");
+  useEffect(() => {
+    setProducts({});
+    setProductStatus("loading");
+    if (!showForm || !user?.uid || role !== "member") return;
+    return onSnapshot(collection(db, "products"), snapshot => {
+      setProducts(Object.fromEntries(snapshot.docs.map(d => [d.id, d.data().productName])));
+      setProductStatus("ready");
+    }, err => {
+      console.error("Package product loading error:", err);
+      setProducts({}); setProductStatus("error");
+    });
+  }, [showForm, user?.uid, role]);
   const selectedPackage = packages.find(p => p.id === form.packageId);
   const pendingRequests = requests.filter(r => r.status !== "approved");
   const teamMembers = requests.filter(r => r.status === "approved");
@@ -135,7 +149,7 @@ export default function InviteMember() {
     try {
       const packageSnap = await getDocFromServer(doc(db, "packages", selectedPackage.id));
       const latest = packageSnap.data();
-      if (!packageSnap.exists() || !validPackage(latest) || latest.packageName !== selectedPackage.packageName || latest.price !== selectedPackage.price) throw new Error("PACKAGE_CHANGED");
+      if (!packageSnap.exists() || !validPackage(latest) || latest.packageName !== selectedPackage.packageName || latest.price !== selectedPackage.price || JSON.stringify(latest.products ?? []) !== JSON.stringify(selectedPackage.products ?? [])) throw new Error("PACKAGE_CHANGED");
       const packageFields = { packageId: packageSnap.id, packageName: latest.packageName, packagePrice: latest.price };
       if (editing) {
         await runTransaction(db, async transaction => {
@@ -216,16 +230,31 @@ export default function InviteMember() {
         <form onSubmit={handleSubmit}>
           {error && <div className="member-form-error" role="alert">{error}</div>}
           {[{name:"email",label:"Email Address",type:"email",maxLength:254},{name:"fullName",label:"Full Name",type:"text",maxLength:150},{name:"phoneNumber",label:"Phone Number",type:"tel",maxLength:13}].map(field => <div className="member-form-group" key={field.name}><label htmlFor={`invite-${field.name}`}>{field.label} <span>*</span></label><input id={`invite-${field.name}`} name={field.name} type={field.type} maxLength={field.maxLength} value={form[field.name]} onChange={change} disabled={saving} required autoComplete="off" placeholder={field.name === "phoneNumber" ? "09XXXXXXXXX" : `Enter ${field.label.toLowerCase()}`}/></div>)}
-          <div className="member-form-group">
-            <label htmlFor="invite-package">Select Package <span>*</span></label>
-            <select id="invite-package" name="packageId" value={form.packageId} onChange={change} required disabled={saving || packagesLoading || !!packagesError || !packages.length} style={{width:"100%",padding:12,border:"1px solid var(--border, #f1d9e4)",borderRadius:8,background:"var(--surface, #fff)",color:"var(--text-primary, #4a2c3a)",font:"inherit",boxSizing:"border-box"}}>
-              <option value="">{packagesLoading ? "Loading packages..." : packages.length ? "Choose a package" : "No packages available"}</option>
-              {form.packageId && !selectedPackage && <option value={form.packageId} disabled>Previously selected package unavailable</option>}
-              {packages.map(p => <option key={p.id} value={p.id}>{p.packageName} — {money(p.price)}</option>)}
-            </select>
-            {packagesError && <small role="alert">{packagesError}</small>}
-            {selectedPackage && <p style={{marginTop:8,color:"#b80961",fontWeight:700}}>Package Price: {money(selectedPackage.price)}</p>}
-          </div>
+          <fieldset className="invite-package-picker">
+            <legend>Select Package *</legend>
+            {packagesLoading ? <p>Loading packages...</p> : packagesError ? <p role="alert">{packagesError}</p> : !packages.length ? <p>No packages available.</p> : (
+              <div className="invite-package-buttons">
+                {packages.map(p => (
+                  <button key={p.id} type="button" className={`invite-package-option ${form.packageId === p.id ? "selected" : ""}`} aria-pressed={form.packageId === p.id} disabled={saving} onClick={() => { setForm(prev => ({...prev, packageId:p.id})); setError(""); }}>
+                    <span>{p.packageName}</span><strong>{money(p.price)}</strong>
+                    {form.packageId === p.id && <CheckCircle2 size={18} aria-hidden="true"/>}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!packagesLoading && form.packageId && !selectedPackage && <p role="alert">Previously selected package unavailable. Choose another package.</p>}
+            {selectedPackage && <section className="invite-package-info" aria-live="polite">
+              <h3>{selectedPackage.packageName}</h3>
+              {selectedPackage.details && <p>{selectedPackage.details}</p>}
+              <strong className="invite-package-price">{money(selectedPackage.price)}</strong>
+              <h4>Included Products</h4>
+              {productStatus === "loading" && <p>Loading product names...</p>}
+              {productStatus === "error" && <p role="alert">Product names could not be loaded. Check your connection and permissions.</p>}
+              {Array.isArray(selectedPackage.products) && selectedPackage.products.length ? <table><thead><tr><th>Product</th><th>Quantity</th></tr></thead><tbody>
+                {selectedPackage.products.map((item, index) => <tr key={`${item?.productId}-${index}`}><td>{products[item?.productId] || item?.productName || (productStatus === "loading" ? "Loading..." : `Unavailable product (${item?.productId || "unknown"})`)}</td><td>{Number.isSafeInteger(item?.quantity) && item.quantity > 0 ? `${item.quantity} pcs` : "—"}</td></tr>)}
+              </tbody></table> : <p>No included products recorded.</p>}
+            </section>}
+          </fieldset>
            <div className="member-role-info"><p>The administrator will create the account and set its password upon approval. The new member starts as a Reseller.</p></div>
           <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={saving} onClick={closeForm}>Cancel</button><button type="submit" className="member-save-btn" disabled={saving || packagesLoading || !!packagesError || !selectedPackage}><UserPlus size={17}/>{saving ? "Saving..." : editing ? "Save Changes" : "Submit Request"}</button></div>
         </form>
