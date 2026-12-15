@@ -18,16 +18,11 @@
   text-align: center;
 
   background:
-    linear-gradient(
-      180deg,
-      rgba(255, 240, 247, 0.15),
-      rgba(110, 55, 79, 0.72)
-    ),
     url("/skincare-bg.jpg");
 
   background-color: #fbe7f0;
   background-size: cover;
-  background-position: center;
+  background-position: top;
 }
 
 .login-brand-content {

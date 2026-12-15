@@ -81,18 +81,7 @@ export default function Login() {
   return (
     <div className="login-page">
       <div className="login-brand-panel">
-        <div className="login-brand-content">
-          <h1>
-            Glow with confidence.
-            <br />
-            Shine with beauty.
-          </h1>
-
-          <p>
-            Premium skincare essentials for healthy,
-            radiant, and naturally glowing skin.
-          </p>
-        </div>
+        
       </div>
 
       <div className="login-form-panel">
