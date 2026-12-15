@@ -574,7 +574,7 @@ export default function PlaceOrder() {
                         <>
                           <del style={{ color: "var(--text-secondary)", fontSize: "0.8em" }}>{formatPrice(product.price)}</del>{" → "}
                           <strong>{formatPrice(discountedCents(product, memberRank) / 100)}</strong>
-                          <div style={{ fontSize: "12px" }}>{formatPrice(discountFor(product, memberRank))} OFF · {memberRank}</div>
+                          <div style={{ fontSize: "12px" }}>Profit: {formatPrice(discountFor(product, memberRank))} · {memberRank}</div>
                         </>
                       ) : formatPrice(product.price)}
                     </div>
