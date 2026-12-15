@@ -92,7 +92,7 @@ export default function Login() {
           </div>
 
           <div className="login-brand-subtitle">
-            Luxury Beauty & Wellness
+            Your journey to a more vibrant<br></br> starts here!
           </div>
 
           <div className="login-divider" />

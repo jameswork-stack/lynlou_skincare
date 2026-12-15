@@ -209,17 +209,7 @@
     grid-template-columns: 1fr;
     min-height: 100vh;
     min-height: 100dvh;
-
-    background:
-      linear-gradient(
-        rgba(255, 248, 251, 0.25),
-        rgba(255, 248, 251, 0.35)
-      ),
-      url("/skincare-bg.jpg");
-
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
+    background: #ffffff;
   }
 
   .login-brand-panel {
@@ -230,134 +220,45 @@
     min-height: 100vh;
     min-height: 100dvh;
     padding: 20px;
-    background: transparent;
+    background: #ffffff;
+    box-sizing: border-box;
   }
 
   .login-card {
-  width: 100%;
-  max-width: 430px;
-  padding: 25px 20px;
+    width: 100%;
+    max-width: 430px;
+    padding: 25px 20px;
 
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  box-sizing: border-box;
-}
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    box-sizing: border-box;
+  }
 
   .login-brand-name {
     font-size: 28px;
   }
+
+  .login-form-group input {
+    box-sizing: border-box;
+  }
 }
 
-/* MOBILE FONT VISIBILITY */
-
 @media (max-width: 768px) {
-
-  .login-brand-name {
-    color: #802044;
-    font-weight: 700;
-    text-shadow: 0 1px 5px #ffffff,
-                 0 0 10px #ffffff;
-  }
-
-  .login-brand-subtitle {
-    color: #805322;
-    font-weight: 800;
-    text-shadow: 0 1px 5px #ffffff;
-  }
-
-  .login-card h1 {
-    color: #802044;
-    font-weight: 700;
-    text-shadow: 0 1px 5px #ffffff,
-                 0 0 10px #ffffff;
-  }
-
-  .login-description {
-    color: #432a22;
-    font-weight: 600;
-    text-shadow: 0 1px 5px #ffffff;
-  }
-
-  .login-form-group label {
-    color: #432a22;
-    font-size: 14px;
-    font-weight: 700;
-    text-shadow: 0 1px 5px #ffffff;
+  .login-brand-name,
+  .login-brand-subtitle,
+  .login-card h1,
+  .login-description,
+  .login-form-group label,
+  .login-footer {
+    text-shadow: none;
   }
 
   .login-form-group input {
-    background: rgba(255, 255, 255, 0.95);
-    color: #432a22;
-    border: 1px solid #c49a43;
-    font-size: 16px;
-    font-weight: 500;
-  }
-
-  .login-form-group input::placeholder {
-    color: #806b75;
-  }
-
-  .login-footer {
-    color: #432a22;
-    font-weight: 600;
-    text-shadow: 0 1px 5px #ffffff,
-                 0 0 10px #ffffff;
-  }
-
-  .login-divider {
-    background: linear-gradient(
-      to right,
-      transparent,
-      #c49a43,
-      transparent
-    );
-  }
-
-  .login-btn {
-    background: linear-gradient(
-      135deg,
-      #b80961,
-      #890747
-    );
-    color: #ffffff;
-    font-weight: 700;
-  }
-}
-
-/* LOGIN BRAND LOGO */
-
-.login-card .login-icon {
-  width: 110px;
-  height: 110px;
-  margin: 0 auto 15px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.login-logo {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
-}
-
-/* MOBILE RESPONSIVE */
-
-@media (max-width: 768px) {
-  .login-card .login-icon {
-    width: 90px;
-    height: 90px;
-    margin-bottom: 12px;
+    background: #ffffff;
   }
 }
