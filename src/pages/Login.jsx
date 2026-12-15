@@ -87,6 +87,12 @@ export default function Login() {
       <div className="login-form-panel">
         <div className="login-card">
 
+          <img
+            className="login-logo"
+            src="/lynlou-logo.jpg"
+            alt="Lynlou Skin Essentials"
+          />
+
           <div className="login-brand-name">
             Lynlou Skin Essentials
           </div>
