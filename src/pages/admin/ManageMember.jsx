@@ -31,7 +31,6 @@ import {
   Search,
   X,
   Eye,
-  EyeOff,
   CheckCircle2,
   ArrowUpCircle,
   ClipboardList,
@@ -47,6 +46,7 @@ import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/manageMember.css";
 
+const DEFAULT_MEMBER_PASSWORD = "ilovelynlou143";
 const RANKS = ["Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
 const memberNumberCounterRef = doc(db, "counters", "memberNumbers");
 const nextMemberNumber = (counter) => {
@@ -91,8 +91,6 @@ const initialForm = {
   fullName: "",
   email: "",
   phoneNumber: "",
-  password: "",
-  confirmPassword: "",
 };
 
 export default function ManageMember() {
@@ -190,7 +188,7 @@ export default function ManageMember() {
     setSelectedInvite(request);
     setForm({ ...initialForm, fullName: request.fullName, email: request.email, phoneNumber: request.phoneNumber });
     setError(""); setApprovalError(""); setSuccess("");
-    setShowPassword(false); setShowConfirmPassword(false); setShowForm(true);
+    setShowForm(true);
   };
   const [promoting, setPromoting] = useState(false);
   const promotionRef = useRef(false);
@@ -349,11 +347,6 @@ export default function ManageMember() {
     if (await changeMember(editMember, "edit", { name, phoneNumber })) setEditMember(null);
   };
 
-  const [showPassword, setShowPassword] = useState(false);
-
-  const [showConfirmPassword, setShowConfirmPassword] =
-    useState(false);
-
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
@@ -428,8 +421,6 @@ export default function ManageMember() {
     setForm(initialForm);
     setError("");
     setSuccess("");
-    setShowPassword(false);
-    setShowConfirmPassword(false);
     setShowForm(true);
   };
 
@@ -442,8 +433,6 @@ export default function ManageMember() {
     setSelectedInvite(null);
     setForm(initialForm);
     setError("");
-    setShowPassword(false);
-    setShowConfirmPassword(false);
   };
 
   // CREATE MEMBER ACCOUNT
@@ -467,17 +456,14 @@ export default function ManageMember() {
     const fullName = form.fullName.trim();
     const email = form.email.trim().toLowerCase();
     const phoneNumber = form.phoneNumber.trim();
-    const password = form.password;
-    const confirmPassword = form.confirmPassword;
+    const password = DEFAULT_MEMBER_PASSWORD;
 
     // VALIDATION
 
     if (
       !fullName ||
       !email ||
-      !phoneNumber ||
-      !password ||
-      !confirmPassword
+      !phoneNumber
     ) {
       setError("Please complete all required fields.");
       return;
@@ -497,11 +483,6 @@ export default function ManageMember() {
       setError(
         "Password must contain at least 6 characters."
       );
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
       return;
     }
 
@@ -610,8 +591,6 @@ export default function ManageMember() {
 
       setForm(initialForm);
       setShowForm(false);
-      setShowPassword(false);
-      setShowConfirmPassword(false);
 
       setSuccess(
         `${fullName} was successfully added as a member.`
@@ -640,8 +619,6 @@ export default function ManageMember() {
           setForm(initialForm);
           setShowForm(false);
           setSelectedInvite(null);
-          setShowPassword(false);
-          setShowConfirmPassword(false);
 
           setSuccess(
             `${fullName} was successfully added as a member.`
@@ -691,12 +668,12 @@ export default function ManageMember() {
           break;
 
         case "auth/weak-password":
-          setError("Please use a stronger password.");
+          setError("The configured default password is too weak. Ask the administrator to update it.");
           break;
 
         case "auth/password-does-not-meet-requirements":
           setError(
-            "Password does not meet the required password policy."
+            "The configured default password does not meet the required password policy."
           );
           break;
 
@@ -932,7 +909,13 @@ export default function ManageMember() {
                     <td>{index + 1}</td><td>{request.fullName}</td><td>{request.email}</td><td>{request.phoneNumber}</td>
                     <td>{request.teamName || members.find(m => m.id === request.inviterId)?.name || request.inviterId}</td>
                     <td>{formatDate(request.createdAt)}</td>
-                    <td><span className={`member-role-badge invite-status-badge ${request.status === "pending" ? "pending" : ""}`}>{inviteStatus(request.status)}</span></td>
+                    <td>
+  <span
+    className={`member-role-badge invite-status-badge ${request.status}`}
+  >
+    {inviteStatus(request.status)}
+  </span>
+</td>
                     <td><button type="button" aria-label={`Invitation actions for ${request.fullName}`} aria-expanded={inviteMenu?.id === request.id} disabled={saving || showForm || actionBusy || promoting} onClick={e => toggleInviteMenu(e, request)} style={{background:"transparent",border:0,padding:8,cursor:"pointer",color:"inherit"}}><MoreVertical size={20}/></button></td>
                   </tr>
                 ))}
@@ -1283,7 +1266,7 @@ export default function ManageMember() {
                      {selectedInvite ? "Approve Invite Member" : "Add New Member"}
                   </h2>
 
-                  <p>{selectedInvite ? "Set the new member’s password to approve the request." : "Create a new member account."}</p>
+                  <p>{selectedInvite ? "Review the invitation and approve the new member account." : "Create a new member account."}</p>
                 </div>
               </div>
 
@@ -1380,99 +1363,8 @@ export default function ManageMember() {
                 {packagePreview?.invite !== selectedInvite ? <p>Loading included products...</p> : packagePreview.error ? <p role="alert">{packagePreview.error}</p> : <ul>{packagePreview.lines.map((line, index) => <li key={line.productId}>{packagePreview.names[index]} × {line.quantity}</li>)}</ul>}
                 <p>These quantities will count toward the new member's rank, not the inviter's. No sale is created.</p>
               </div>}
-              {/* PASSWORD */}
-
-              <div className="member-form-group">
-                <label htmlFor="member-password">
-                  Password <span>*</span>
-                </label>
-
-                <div className="member-password-wrapper">
-                  <input
-                    id="member-password"
-                    type={
-                      showPassword ? "text" : "password"
-                    }
-                    name="password"
-                    placeholder="Enter password"
-                    value={form.password}
-                    onChange={handleChange}
-                    autoComplete="new-password"
-                    minLength={6}
-                    disabled={saving}
-                    required
-                  />
-
-                  <button
-                    type="button"
-                    className="member-password-toggle"
-                    onClick={() =>
-                      setShowPassword(!showPassword)
-                    }
-                    aria-label={
-                      showPassword
-                        ? "Hide password"
-                        : "Show password"
-                    }
-                  >
-                    {showPassword ? (
-                      <EyeOff size={18} />
-                    ) : (
-                      <Eye size={18} />
-                    )}
-                  </button>
-                </div>
-
-                <small className="member-input-hint">
-                  Password must be at least 6 characters.
-                </small>
-              </div>
-
-              {/* CONFIRM PASSWORD */}
-
-              <div className="member-form-group">
-                <label htmlFor="member-confirm-password">
-                  Confirm Password <span>*</span>
-                </label>
-
-                <div className="member-password-wrapper">
-                  <input
-                    id="member-confirm-password"
-                    type={
-                      showConfirmPassword
-                        ? "text"
-                        : "password"
-                    }
-                    name="confirmPassword"
-                    placeholder="Re-enter password"
-                    value={form.confirmPassword}
-                    onChange={handleChange}
-                    autoComplete="new-password"
-                    disabled={saving}
-                    required
-                  />
-
-                  <button
-                    type="button"
-                    className="member-password-toggle"
-                    onClick={() =>
-                      setShowConfirmPassword(
-                        !showConfirmPassword
-                      )
-                    }
-                    aria-label={
-                      showConfirmPassword
-                        ? "Hide confirm password"
-                        : "Show confirm password"
-                    }
-                  >
-                    {showConfirmPassword ? (
-                      <EyeOff size={18} />
-                    ) : (
-                      <Eye size={18} />
-                    )}
-                  </button>
-                </div>
+              <div className="member-role-info">
+                <p>A default temporary password will be assigned automatically. Ask the member to reset it immediately.</p>
               </div>
 
               {/* ACCOUNT ROLE INFO */}

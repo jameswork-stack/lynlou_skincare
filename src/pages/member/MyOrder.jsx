@@ -23,6 +23,7 @@ import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/myOrder.css";
+import { useMemberStock, MemberStockPanel } from "../../utils/memberStock";
 
 const formatPrice = (price) =>
   new Intl.NumberFormat("en-PH", {
@@ -45,6 +46,7 @@ const formatDate = (timestamp) => {
 
 export default function MyOrder() {
   const { user, role } = useAuth();
+  const stock = useMemberStock(user?.uid, role);
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -220,6 +222,8 @@ export default function MyOrder() {
           orders.
         </p>
       </div>
+
+      <MemberStockPanel stock={stock}/>
 
       {/* SUMMARY CARDS */}
 

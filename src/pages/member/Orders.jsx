@@ -1,10 +1,11 @@
 import { createPortal } from "react-dom";
 import { useEffect, useState, useRef } from "react";
-import { collection, onSnapshot, query, where, doc, runTransaction, serverTimestamp } from "firebase/firestore";
-import { ShoppingBag, Package, PackageCheck, Clock, CheckCircle2, XCircle, Search, MoreVertical, Eye, CalendarDays, UserRound, X } from "lucide-react";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { ShoppingBag, Package, PackageCheck, Clock, CheckCircle2, XCircle, Search, MoreVertical, Eye, CalendarDays, UserRound, X, AlertTriangle } from "lucide-react";
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import "../../styles/orders.css";
+import { useMemberStock, MemberStockPanel, updateTeamOrderWithStock, calculateStock, checkStock } from "../../utils/memberStock";
 
 const formatPrice = (price) =>
   new Intl.NumberFormat("en-PH", {
@@ -40,6 +41,16 @@ const actionLabels = {approved:"Approve Order",cancelled:"Disapprove Order",comp
 
 export default function Orders() {
   const {user, role} = useAuth();
+  const stock = useMemberStock(user?.uid, role);
+  const [stockNotice, setStockNotice] = useState(null);
+  const stockDialog = useRef(null);
+  useEffect(() => {
+    const dialog = stockDialog.current;
+    if (stockNotice && dialog && !dialog.open) dialog.showModal();
+  }, [stockNotice]);
+  const showStockNotice = (message, orderId, insufficient = false) => {
+    setStockNotice({ uid: user?.uid, message, orderId, insufficient });
+  };
   const [state, setState] = useState({uid:null, orders:[], loading:true, error:""});
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -52,7 +63,17 @@ export default function Orders() {
   const [success, setSuccess] = useState("");
   const beginAction = (order, next) => {
     if (lock.current || role !== "member" || order.leaderId !== user?.uid || !(transitions[order.status] || []).includes(next)) return;
-    setActionMenu(null); setViewInfo(null); setActionError(""); setSuccess("");
+    setActionMenu(null); setViewInfo(null); setActionError(""); setSuccess(""); setStockNotice(null);
+    if (next !== "cancelled") {
+      if (!stock.ready) {showStockNotice(stock.error || "Stock is still loading. Try again.", order.id); return;}
+      try { const d = stock.data; checkStock(calculateStock(user.uid,d.profile,d.incoming,d.outgoing,d.products,order.id),order.items); }
+      catch (err) {
+        const message = String(err?.message || "");
+        const insufficient = message.startsWith("INSUFFICIENT_STOCK:");
+        showStockNotice(insufficient ? message.replace(/^INSUFFICIENT_STOCK:\s*/, "") : "Invalid stock record. Contact your administrator.", order.id, insufficient);
+        return;
+      }
+    }
     setConfirmAction({id:order.id, current:order.status, next, uid:user.uid, name:order.memberName, price:order.totalPrice});
   };
   const closeConfirm = () => { if (!lock.current) {setConfirmAction(null);setActionError("");} };
@@ -61,21 +82,18 @@ export default function Orders() {
     if (!action || lock.current || role !== "member" || !user?.uid || action.uid !== user.uid) return;
     lock.current = true; setBusy(true); setActionError("");
     try {
-      await runTransaction(db, async tx => {
-        const ref = doc(db,"orders",action.id);
-        const snap = await tx.get(ref);
-        if (!snap.exists() || snap.data().leaderId !== action.uid || snap.data().status !== action.current || !(transitions[action.current] || []).includes(action.next)) throw new Error("ORDER_CHANGED");
-        const timestampField = {approved:"approvedAt",completed:"completedAt",cancelled:"cancelledAt"}[action.next];
-        tx.update(ref,{status:action.next,updatedAt:serverTimestamp(),updatedBy:action.uid,[timestampField]:serverTimestamp()});
-      });
+      await updateTeamOrderWithStock(action);
       setConfirmAction(null);
       setSuccess(`Order #${formatOrderId(action.id)} was ${statusLabels[action.next].toLowerCase()}.` + (action.next === "completed" ? " Rank progress is credited; automatic promotion is checked by the admin Orders page." : ""));
     } catch (err) {
       console.error("Team order update:",err);
-      setActionError(err.message === "ORDER_CHANGED" ? "This order changed. Close and review the latest status." : err.code === "permission-denied" ? "Permission denied. Check the leader order rules and order assignment." : "Unable to confirm the update. Check the latest status before retrying.");
+      if (String(err?.message || "").startsWith("INSUFFICIENT_STOCK:")) {
+        setConfirmAction(null);
+        showStockNotice(err.message.replace(/^INSUFFICIENT_STOCK:\s*/, ""), action.id, true);
+      } else setActionError(err.message === "INVALID_STOCK_RECORD" ? "Invalid stock record. Contact your administrator." : err.message === "ORDER_CHANGED" ? "This order changed. Close and review the latest status." : err.code === "permission-denied" ? "Permission denied. Check the leader order rules and order assignment." : "Unable to confirm the update. Check the latest status before retrying.");
     } finally {lock.current=false;setBusy(false);}
   };
-  useEffect(() => {setConfirmAction(null);setSuccess("");setActionError("");}, [user?.uid,role]);
+  useEffect(() => {setConfirmAction(null);setSuccess("");setActionError("");setStockNotice(null);}, [user?.uid,role]);
   useEffect(() => {
     setActionMenu(null); setViewInfo(null);
     setState({uid:user?.uid,orders:[],loading:true,error:""});
@@ -120,6 +138,25 @@ export default function Orders() {
   ].map(card=>({...card,value:card.type === "all" ? orders.length : orders.filter(o=>o.status===card.type).length}));
   return <div className="admin-orders-page">
     <div className="admin-orders-header"><h1 className="page-title">Team Orders</h1><p>Orders placed by members you directly invited. Approve, disapprove or complete orders assigned to you.</p></div>
+      <MemberStockPanel stock={stock}/>
+      {stockNotice?.uid === user.uid && createPortal(
+        <dialog ref={stockDialog} className="team-stock-warning-dialog" aria-labelledby="team-stock-warning-title" aria-describedby="team-stock-warning-message" onClose={() => setStockNotice(null)} onCancel={() => setStockNotice(null)}>
+          <div className="team-stock-warning-body">
+            <button type="button" className="team-stock-warning-close" aria-label="Close warning" onClick={() => setStockNotice(null)}><X size={22}/></button>
+            <div className="team-stock-warning-icon"><AlertTriangle size={32} aria-hidden="true"/></div>
+            <h2 id="team-stock-warning-title">{stockNotice.insufficient ? "Insufficient Stock" : "Unable to Check Stock"}</h2>
+            <p className="team-stock-warning-order">Order #{formatOrderId(stockNotice.orderId)}</p>
+            <div id="team-stock-warning-message" className="team-stock-warning-message">
+              {stockNotice.insufficient ? <>
+                <p>Your available product quantity is not enough to process this order.</p>
+                <ul>{stockNotice.message.replace(/\.?\s*Please place an order from your dealer\.?$/i, "").split("; ").filter(Boolean).map((line, index) => <li key={index}>{line}</li>)}</ul>
+                <strong>Please place an order from your dealer.</strong>
+              </> : <p>{stockNotice.message}</p>}
+            </div>
+            <button type="button" className="team-stock-warning-ok" autoFocus onClick={() => setStockNotice(null)}>OK</button>
+          </div>
+        </dialog>, document.body
+      )}
       {success && <div className="admin-orders-success" role="status"><CheckCircle2 size={21}/><span>{success}</span><button type="button" aria-label="Dismiss message" onClick={()=>setSuccess("")}><X size={18}/></button></div>}
       {/* SUMMARY CARDS */}
 

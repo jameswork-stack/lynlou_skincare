@@ -940,3 +940,34 @@
     align-items: stretch;
   }
 }
+
+/* TEAM ORDERS — STOCK WARNING (scoped to this dialog only) */
+.team-stock-warning-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(440px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid #e8d3a2;
+  border-radius: 18px;
+  background: #fff;
+  color: #432a22;
+  overflow-y: auto;
+  box-shadow: 0 20px 60px #4a2c3a33;
+}
+.team-stock-warning-dialog::backdrop { background: rgba(74,44,58,.48); backdrop-filter: blur(3px); }
+.team-stock-warning-body { position: relative; padding: 26px; text-align: center; overflow-wrap: anywhere; }
+.team-stock-warning-close { position:absolute; top:12px; right:12px; display:flex; padding:7px; border:0; background:transparent; color:#79614f; cursor:pointer; }
+.team-stock-warning-icon { display:grid; place-items:center; width:68px; height:68px; margin:0 auto 15px; border-radius:50%; color:#b80961; background:#fce9ee; }
+.team-stock-warning-body h2 { margin:0 0 8px; font-size:23px; color:#b80961; }
+.team-stock-warning-order { font-size:12px; color:#79614f; margin:0 0 16px; }
+.team-stock-warning-message { font-size:13px; line-height:1.6; }
+.team-stock-warning-message ul { text-align:left; padding:12px 12px 12px 30px; margin:14px 0; background:#fff0f5; border:1px solid #f0cad8; border-radius:10px; color:#9b2457; }
+.team-stock-warning-message li + li { margin-top:7px; }
+.team-stock-warning-message strong { display:block; color:#b80961; margin:12px 0; }
+.team-stock-warning-ok { width:100%; margin-top:16px; padding:12px; border:1px solid #b80961; border-radius:9px; background:#b80961; color:white; font:inherit; font-weight:700; cursor:pointer; }
+.team-stock-warning-ok:focus-visible,.team-stock-warning-close:focus-visible { outline:2px solid #805322; outline-offset:3px; }
+@media(max-width:480px) { .team-stock-warning-body { padding:22px 16px; } .team-stock-warning-body h2 { font-size:21px; } }

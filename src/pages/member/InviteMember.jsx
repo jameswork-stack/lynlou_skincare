@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import { collection, onSnapshot, query, where, addDoc, getDocFromServer, doc, runTransaction, serverTimestamp } from "firebase/firestore";
-import { UserPlus, X, CheckCircle2, MoreVertical, Pencil, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import { UserPlus, X, CheckCircle2, MoreVertical, Pencil, Trash2, ChevronDown, ChevronUp, Eye } from "lucide-react";
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import "../../styles/manageMember.css";
@@ -105,6 +105,15 @@ export default function InviteMember() {
   const selectedPackage = packages.find(p => p.id === form.packageId);
   const pendingRequests = requests.filter(r => r.status !== "approved");
   const teamMembers = requests.filter(r => r.status === "approved");
+  const [viewTeam, setViewTeam] = useState(null);
+  const teamDialog = useRef(null);
+  const viewedMember = role === "member" && viewTeam?.uid === user?.uid
+    ? teamMembers.find(r => r.id === viewTeam.id && r.inviterId === user.uid) : null;
+  useEffect(() => { setViewTeam(null); }, [user?.uid, role]);
+  useEffect(() => {
+    const dialog = teamDialog.current;
+    if (viewedMember && dialog && !dialog.open) dialog.showModal();
+  }, [viewedMember]);
   const canChange = r => r.status === "pending" && r.requestType === "adminCreatesAccount" && r.inviterId === user?.uid;
 
   useEffect(() => {
@@ -257,14 +266,28 @@ export default function InviteMember() {
         </div>
       </div>
       <div className="member-list-card" style={{ marginTop: 24 }}>
-        <div className="member-list-header"><div><h2>{profile?.name ? `Team ${profile.name}` : "My Team"}</h2><p>{teamMembers.length} approved members</p></div></div>
-        <div className="member-table-wrapper"><table className="member-table" style={{ minWidth: 720 }}>
-          <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Package</th><th>Date Approved</th><th>Status</th></tr></thead>
-          <tbody>{loading || listError || !teamMembers.length ? <tr><td colSpan={6} className="member-empty">{loading ? "Loading team..." : listError || "No approved team members yet."}</td></tr> : teamMembers.map(r => <tr key={r.id}>
-            <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.packageName ? `${r.packageName} — ${money(r.packagePrice)}` : "—"}</td><td>{r.approvedAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td><td><span className="member-role-badge">Approved</span></td>
+        <div className="member-list-header"><div><h2>{profile?.name ? `Team ${profile.name}` : "My Team"}</h2><p>{teamMembers.length} approved members · Approved package amounts are credited to your personal sales.</p></div></div>
+        <div className="member-table-wrapper invite-team-wrapper"><table className="member-table invite-team-table">
+          <thead><tr><th scope="col" className="invite-team-number">No.</th><th scope="col" className="invite-team-name">Full Name</th><th scope="col" className="invite-team-desktop-detail">Email</th><th scope="col" className="invite-team-desktop-detail">Phone Number</th><th scope="col" className="invite-team-desktop-detail">Package</th><th scope="col" className="invite-team-desktop-detail">Date Approved</th><th scope="col" className="invite-team-status">Status</th><th scope="col" className="invite-team-action">Action</th></tr></thead>
+          <tbody>{loading || listError || !teamMembers.length ? <tr><td colSpan={6} className="member-empty invite-team-empty-desktop">{loading ? "Loading team..." : listError || "No approved team members yet."}</td><td colSpan={4} className="member-empty invite-team-empty-mobile">{loading ? "Loading team..." : listError || "No approved team members yet."}</td></tr> : teamMembers.map((r, index) => <tr key={r.id}>
+            <td className="invite-team-number">{index + 1}</td><td className="invite-team-name">{r.fullName}</td><td className="invite-team-desktop-detail">{r.email}</td><td className="invite-team-desktop-detail">{r.phoneNumber}</td><td className="invite-team-desktop-detail">{r.packageName ? `${r.packageName} — ${money(r.packagePrice)}` : "—"}</td><td className="invite-team-desktop-detail">{r.approvedAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td><td className="invite-team-status"><span className="member-role-badge">Approved</span></td>
+            <td className="invite-team-action"><button type="button" className="invite-team-view" aria-label={`View details for ${r.fullName}`} onClick={() => {setMenu(null); setViewTeam({uid:user.uid,id:r.id});}}><Eye size={17}/><span>View Details</span></button></td>
           </tr>)}</tbody>
         </table></div>
       </div>
+      {viewedMember && createPortal(
+        <dialog ref={teamDialog} className="invite-team-dialog" aria-labelledby="invite-team-title" onClose={() => setViewTeam(null)} onCancel={() => setViewTeam(null)} onClick={e => {if(e.target === e.currentTarget) setViewTeam(null);}}>
+          <section className="invite-team-detail-body">
+            <div className="invite-team-detail-head"><h2 id="invite-team-title">Member Details</h2><button type="button" className="invite-team-close" aria-label="Close details" onClick={() => setViewTeam(null)}><X size={22}/></button></div>
+            <InvitePhoto value={viewedMember.profilePhoto} name={viewedMember.fullName}/>
+            <dl className="invite-team-detail-list">
+              {[["Full Name",viewedMember.fullName],["Email",viewedMember.email],["Phone Number",viewedMember.phoneNumber],["Package",viewedMember.packageName],["Package Price",typeof viewedMember.packagePrice === "number" && Number.isFinite(viewedMember.packagePrice) ? money(viewedMember.packagePrice) : "—"],["Date Approved",viewedMember.approvedAt?.toDate?.().toLocaleDateString("en-PH",{timeZone:"Asia/Manila"})],["Status","Approved"]].map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}
+            </dl>
+            <p className="invite-team-detail-note">Information recorded on the approved invitation.</p>
+            <div className="invite-team-detail-footer"><button type="button" className="invite-team-view" onClick={() => setViewTeam(null)}>Close</button></div>
+          </section>
+        </dialog>, document.body
+      )}
       {showRequests && menu && (() => {
         const request = pendingRequests.find(r => r.id === menu.id);
         if (!request || !canChange(request)) return null;

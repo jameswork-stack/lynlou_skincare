@@ -20,6 +20,9 @@ import {
   Medal,
   Pencil,
   Camera,
+  KeyRound,
+  Eye,
+  EyeOff,
   Trophy,
   ChevronDown,
   ChevronUp,
@@ -27,10 +30,12 @@ import {
   X,
 } from "lucide-react";
 
-import { db } from "../../firebase";
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "firebase/auth";
+import { auth, db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/memberDashboard.css";
+import { useMemberStock, MemberStockPanel } from "../../utils/memberStock";
 
 // Resize locally and encode a small JPEG data URL; no Firebase Storage.
 async function compressProfilePhoto(file) {
@@ -67,10 +72,23 @@ const rankTargets = {
 
 export default function MemberDashboard() {
   const { user, role } = useAuth();
+  const stock = useMemberStock(user?.uid, role);
   const [liveProfile, setLiveProfile] = useState(null);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({name:"",phoneNumber:""});
   const [profileBusy, setProfileBusy] = useState(false);
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ current: "", next: "", confirm: "" });
+  const [visiblePasswords, setVisiblePasswords] = useState({});
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordNotice, setPasswordNotice] = useState("");
+  const resetPasswordForm = () => {
+    setShowPasswordForm(false);
+    setPasswordForm({ current: "", next: "", confirm: "" });
+    setVisiblePasswords({});
+    setPasswordError("");
+    setPasswordNotice("");
+  };
   const [profileError, setProfileError] = useState("");
   const [profileNotice, setProfileNotice] = useState("");
   const lock = useRef(false);
@@ -80,19 +98,21 @@ export default function MemberDashboard() {
   const photo = safePhoto(currentProfile?.profilePhoto);
   const initial = (currentProfile?.name?.trim() || "Member").charAt(0).toUpperCase();
   useEffect(() => {
-    activeUid.current = user?.uid || null;
+    activeUid.current = role === "member" ? user?.uid || null : null;
+    resetPasswordForm();
     setEditing(false); setProfileError(""); setProfileNotice("");
     return () => { activeUid.current = null; };
   }, [user?.uid, role]);
   const openEditor = () => {
     if (!currentProfile || lock.current || rankError) return;
+    resetPasswordForm();
     setForm({name:currentProfile.name || "",phoneNumber:currentProfile.phoneNumber || ""});
     setProfileError(""); setProfileNotice(""); setEditing(true);
   };
-  const closeEditor = () => { if (!lock.current) setEditing(false); };
+  const closeEditor = () => { if (!lock.current) { resetPasswordForm(); setEditing(false); } };
   useEffect(() => {
     if (!editing) return;
-    const key = e => { if (e.key === "Escape" && !lock.current) setEditing(false); };
+    const key = e => { if (e.key === "Escape") closeEditor(); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [editing]);
@@ -119,9 +139,48 @@ export default function MemberDashboard() {
     lock.current = true; setProfileBusy(true); setProfileError(""); setProfileNotice("");
     try {
       await updateDoc(doc(db,"users",uid), {name,phoneNumber,updatedAt:serverTimestamp()});
-      if (activeUid.current === uid) {setProfileNotice("Profile updated."); setEditing(false);}
+      if (activeUid.current === uid) {setProfileNotice("Profile updated."); resetPasswordForm(); setEditing(false);}
     } catch(err) { if(activeUid.current === uid) setProfileError(err.code === "permission-denied" ? "Permission denied. Publish the profile edit Firestore rule." : "Unable to save profile. Check your connection."); }
     finally {lock.current = false; setProfileBusy(false);}
+  };
+
+  const savePassword = async e => {
+    e.preventDefault();
+    const account = auth.currentUser;
+    if (lock.current || !currentProfile || role !== "member" || !account?.email || account.uid !== user?.uid) return;
+    const { current, next, confirm } = passwordForm;
+    setPasswordError(""); setPasswordNotice("");
+    if (!current || !next || !confirm) { setPasswordError("Complete all password fields."); return; }
+    if (next.length < 8) { setPasswordError("Use at least 8 characters for your new password."); return; }
+    if (next === current) { setPasswordError("Choose a different password."); return; }
+    if (next !== confirm) { setPasswordError("New passwords do not match."); return; }
+    const uid = account.uid;
+    lock.current = true; setProfileBusy(true);
+    try {
+      await reauthenticateWithCredential(account, EmailAuthProvider.credential(account.email, current));
+      if (activeUid.current !== uid || auth.currentUser?.uid !== uid) return;
+      await updatePassword(account, next);
+      if (activeUid.current === uid) {
+        resetPasswordForm();
+        setPasswordNotice("Password changed successfully. Use your new password the next time you sign in.");
+      }
+    } catch (err) {
+      if (activeUid.current === uid) {
+        const messages = {
+          "auth/invalid-credential": "Current password is incorrect.",
+          "auth/wrong-password": "Current password is incorrect.",
+          "auth/weak-password": "Choose a stronger new password.",
+          "auth/password-does-not-meet-requirements": "New password does not meet the account password policy.",
+          "auth/too-many-requests": "Too many attempts. Try again later.",
+          "auth/network-request-failed": "Network error. Check your internet connection.",
+          "auth/requires-recent-login": "Please sign in again before changing your password.",
+          "auth/user-disabled": "This account has been disabled.",
+        };
+        setPasswordError(messages[err.code] || "Unable to change password. Please try again.");
+        setPasswordForm({ current: "", next: "", confirm: "" });
+        setVisiblePasswords({});
+      }
+    } finally { lock.current = false; setProfileBusy(false); }
   };
 
   const [products, setProducts] = useState([]);
@@ -453,7 +512,7 @@ export default function MemberDashboard() {
   // SUMMARY CARDS
   // =================================
 
-  // Personal sales use only this member's completed order records.
+  // Completed order sales remain separate from approved invitation package sales.
   const personalSales = completedOrders.reduce((result, order) => {
     if (order.memberId !== user?.uid || order.status !== "completed") return result;
     const cents = Number.isSafeInteger(order.totalCents) && order.totalCents >= 0
@@ -465,15 +524,35 @@ export default function MemberDashboard() {
     else result.cents += cents;
     return result;
   }, { cents: 0, invalid: 0 });
-  const personalSalesReady = role === "member" && !!currentProfile &&
+  const orderSalesReady = role === "member" && !!currentProfile &&
     ordersOwner === user?.uid && !ordersLoading && !ordersError && !rankError;
-  const personalSalesLabel = new Intl.NumberFormat("en-PH", {
-    style: "currency", currency: "PHP"
-  }).format(personalSales.cents / 100);
-
-  // Group sales = own completed orders + approved direct invitees' completed orders.
+  // Each approved invitation is a distinct historical package sale.
+  // Recalculate from existing records instead of incrementing a stored total.
   const currentGroup = groupData?.uid === user?.uid ? groupData : null;
   const groupError = currentGroup?.invitesError || currentGroup?.ordersError || "";
+  const packageSalesReady = role === "member" && !!currentProfile &&
+    !rankError && !currentGroup?.invitesError && Array.isArray(currentGroup?.invites);
+  const packageSales = (currentGroup?.invites || []).reduce((result, invite) => {
+    if (invite.status !== "approved" || invite.inviterId !== user?.uid ||
+        typeof invite.packageId !== "string" || !invite.packageId.trim()) return result;
+    const cents = typeof invite.packagePrice === "number" && invite.packagePrice >= 0 &&
+      Number.isSafeInteger(Math.round(invite.packagePrice * 100))
+      ? Math.round(invite.packagePrice * 100) : null;
+    if (cents === null) result.invalid++;
+    else {
+      result.cents += cents;
+      result.records.push({ ...invite, cents });
+    }
+    return result;
+  }, { cents: 0, invalid: 0, records: [] });
+  packageSales.records.sort((a,b) => (b.approvedAt?.seconds || 0) - (a.approvedAt?.seconds || 0));
+  const personalSalesReady = orderSalesReady && packageSalesReady;
+  const formatSales = cents => new Intl.NumberFormat("en-PH", {
+    style: "currency", currency: "PHP"
+  }).format(cents / 100);
+  const personalSalesLabel = formatSales(personalSales.cents + packageSales.cents);
+
+  // Group sales include personal sales once, plus approved direct members' completed orders.
   const approvedMemberIds = new Set((currentGroup?.invites || [])
     .filter(r => r.status === "approved" && r.inviterId === user?.uid &&
       typeof r.memberUid === "string" && r.memberUid && r.memberUid !== user?.uid)
@@ -494,7 +573,7 @@ export default function MemberDashboard() {
     Array.isArray(currentGroup?.invites) && Array.isArray(currentGroup?.orders);
   const groupSalesLabel = new Intl.NumberFormat("en-PH", {
     style: "currency", currency: "PHP"
-  }).format((personalSales.cents + teamSales.cents) / 100);
+  }).format((personalSales.cents + packageSales.cents + teamSales.cents) / 100);
 
   const summaryCards = [
     {
@@ -533,26 +612,25 @@ export default function MemberDashboard() {
       />
 
       <header className="md-hero md-profile-hero">
-        <div className="md-brand">
-          <img className="md-profile-logo" src={`${import.meta.env.BASE_URL}lynlou-logo.png`} alt="Lynlou logo" />
-        </div>
         <div className="md-profile-person">
           <div className="md-profile-avatar-column">
             <div className="md-avatar">{photo ? <img src={photo} alt="Your profile"/> : initial}</div>
-            <button type="button" className="md-edit-profile" disabled={!currentProfile || profileBusy} onClick={openEditor}><Pencil size={15}/> Edit Profile</button>
           </div>
           <div className="md-welcome-info">
             <h1>{currentProfile?.name || "Member"}</h1>
             <p>{currentProfile?.phoneNumber || "No phone number"}</p>
             <p>Member ID: {typeof currentProfile?.memberNumber === "string" && /^[0-9]+$/.test(currentProfile.memberNumber) ? currentProfile.memberNumber.padStart(5, "0") : "—"}</p>
-            <span className="md-rank-badge"><Medal size={19}/>{rankLoading ? "Loading..." : rankError ? "Rank unavailable" : memberRank}</span>
+            <div className="md-profile-actions">
+              <button type="button" className="md-edit-profile" disabled={!currentProfile || profileBusy} onClick={openEditor}><Pencil size={15}/> Edit Profile</button>
+              <span className="md-rank-badge"><Medal size={19}/>{rankLoading ? "Loading..." : rankError ? "Rank unavailable" : memberRank}</span>
+            </div>
             {!rankLoading && !rankError && packageQuantity > 0 && <p className="md-package-note">Rank progress includes {packageQuantity} pcs from your approved registration package.</p>}
           </div>
         </div>
       </header>
       {!editing && profileNotice && <p className="md-profile-notice" role="status">{profileNotice}</p>}
       {editing && currentProfile && <div className="md-profile-overlay" onClick={closeEditor}>
-        <section className="md-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="md-edit-title" onClick={e=>e.stopPropagation()}>
+        <section className="md-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="md-edit-title" onClick={e=>e.stopPropagation()} style={{maxHeight:"90dvh",overflowY:"auto",boxSizing:"border-box"}}>
           <div className="md-profile-dialog-head"><h2 id="md-edit-title">Edit Profile</h2><button type="button" aria-label="Close" disabled={profileBusy} onClick={closeEditor}><X size={22}/></button></div>
           <div className="md-profile-upload">
             <div className="md-avatar">{photo ? <img src={photo} alt="Your profile"/> : initial}</div>
@@ -568,8 +646,29 @@ export default function MemberDashboard() {
             <small>09XXXXXXXXX or +639XXXXXXXXX</small>
             <div className="md-profile-footer"><button type="button" disabled={profileBusy} onClick={closeEditor}>Close</button><button type="submit" disabled={profileBusy}>{profileBusy ? "Saving..." : "Save Changes"}</button></div>
           </form>
+          <div style={{marginTop:18,paddingTop:16,borderTop:"1px solid #e8d3a2"}}>
+            <button type="button" className="md-edit-profile" disabled={profileBusy} aria-expanded={showPasswordForm} aria-controls="md-password-form" onClick={() => {
+              if (showPasswordForm) resetPasswordForm();
+              else { resetPasswordForm(); setShowPasswordForm(true); }
+            }}><KeyRound size={16}/> {showPasswordForm ? "Hide Change Password" : "Change Password"}</button>
+            {passwordNotice && <p className="md-profile-notice" role="status">{passwordNotice}</p>}
+            {showPasswordForm && <form id="md-password-form" className="md-profile-form" onSubmit={savePassword} style={{marginTop:14}}>
+              {passwordError && <p className="md-profile-error" role="alert">{passwordError}</p>}
+              {[{key:"current",label:"Current Password",autocomplete:"current-password"},{key:"next",label:"New Password",autocomplete:"new-password"},{key:"confirm",label:"Confirm New Password",autocomplete:"new-password"}].map(field => <div key={field.key} style={{display:"grid",gap:6}}>
+                <label htmlFor={`md-password-${field.key}`}>{field.label}</label>
+                <div style={{position:"relative"}}>
+                  <input id={`md-password-${field.key}`} type={visiblePasswords[field.key] ? "text" : "password"} autoComplete={field.autocomplete} required minLength={field.key === "current" ? undefined : 8} disabled={profileBusy} value={passwordForm[field.key]} onChange={e=>{setPasswordForm(prev=>({...prev,[field.key]:e.target.value}));setPasswordError("");}} style={{width:"100%",boxSizing:"border-box",paddingRight:44}}/>
+                  <button type="button" aria-label={`${visiblePasswords[field.key] ? "Hide" : "Show"} ${field.label.toLowerCase()}`} disabled={profileBusy} onClick={()=>setVisiblePasswords(prev=>({...prev,[field.key]:!prev[field.key]}))} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",background:"transparent",border:0,color:"#957322",padding:4,cursor:"pointer",display:"flex"}}>{visiblePasswords[field.key] ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
+                </div>
+              </div>)}
+              <small>Use at least 8 characters and choose a unique password.</small>
+              <div className="md-profile-footer"><button type="button" disabled={profileBusy} onClick={resetPasswordForm}>Cancel</button><button type="submit" disabled={profileBusy}>{profileBusy ? "Updating..." : "Update Password"}</button></div>
+            </form>}
+          </div>
         </section>
       </div>}
+
+      <MemberStockPanel stock={stock}/>
 
       {/* PERSONAL AND GROUP SALES — above rank progress */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 12, width: "100%" }}>
@@ -580,6 +679,8 @@ export default function MemberDashboard() {
         <div className="dashboard-summary-info">
           <p>Total Personal Sales</p>
           <h2>{personalSalesReady ? personalSalesLabel : "—"}</h2>
+          <small style={{display:"block"}}>Completed orders: {orderSalesReady ? formatSales(personalSales.cents) : "—"}</small>
+          <small style={{display:"block"}}>Approved packages: {packageSalesReady ? formatSales(packageSales.cents) : "—"}</small>
         </div>
       </div>
         <div className="dashboard-summary-card" style={{ width: "100%", boxSizing: "border-box" }}>
@@ -591,6 +692,20 @@ export default function MemberDashboard() {
           </div>
         </div>
       </div>
+      <details className="purchase-progress-card" style={{boxSizing:"border-box",width:"100%",textAlign:"left"}}>
+        <summary style={{cursor:"pointer",fontWeight:600,color:"#805322"}}>Approved Package Sales Records ({packageSalesReady ? packageSales.records.length : "—"})</summary>
+        {!packageSalesReady ? <p>{currentGroup?.invitesError || "Loading package sales..."}</p> : !packageSales.records.length ? <p>No approved package sales yet.</p> :
+          <div style={{display:"grid",gap:10,marginTop:12}}>
+            {packageSales.records.map(invite => <div key={invite.id} style={{border:"1px solid #e8d3a2",borderRadius:9,padding:12,overflowWrap:"anywhere"}}>
+              <strong>{invite.fullName || "Member"}</strong>
+              <p>{invite.packageName || "Registration package"}</p>
+              <p>Approved: {invite.approvedAt?.toDate?.().toLocaleDateString("en-PH", {timeZone:"Asia/Manila"}) || "—"}</p>
+              <small>Record ID: {invite.id}</small>
+              <p style={{color:"#b80961",fontWeight:700}}>{formatSales(invite.cents)}</p>
+            </div>)}
+          </div>}
+        {packageSalesReady && packageSales.invalid > 0 && <p role="status">{packageSales.invalid} approved package record(s) have invalid amounts and are excluded.</p>}
+      </details>
       {groupError && <p className="md-profile-error" role="alert">{groupError}</p>}
       {groupSalesReady && teamSales.invalid > 0 && <p className="md-profile-error" role="status">{teamSales.invalid} team order(s) have invalid amounts and are excluded from Total Group Sales.</p>}
       {personalSalesReady && personalSales.invalid > 0 && (

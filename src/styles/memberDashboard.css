@@ -103,19 +103,43 @@
 @media(max-width: 380px) { .md-welcome { flex-direction: column; text-align: center; } .member-dashboard-summary { grid-template-columns: 1fr; } .completed-product-row { flex-wrap: wrap; } }
 @media(prefers-reduced-motion: reduce) { .member-dashboard-page *, .member-dashboard-page *::before, .member-dashboard-page *::after { transition: none !important; } }
 
-/* Append to the existing memberDashboard.css. */
-.member-dashboard-page .md-profile-hero {display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr);align-items:center;gap:28px;padding:28px;background:#ffffff;border:1px solid #e8d3a2;border-radius:16px;}
-.md-profile-hero .md-brand {margin:0;gap:5px;text-align:center;}
-.md-profile-logo {width:180px;height:180px;border-radius:50%;object-fit:contain;background:#fff;}
-.md-profile-hero .md-brand > span {font-size:clamp(26px,3vw,42px);}
-.md-profile-person {display:flex;align-items:center;justify-content:center;gap:24px;min-width:0;}
-.md-profile-avatar-column,.md-profile-upload {display:flex;flex-direction:column;align-items:center;gap:12px;flex-shrink:0;}
+/* Compact centered profile card — same two-column layout on all screens. */
+.member-dashboard-page .md-profile-hero {
+  display: block;
+  width: calc(100% - 32px);
+  max-width: 680px;
+  margin: 16px auto;
+  padding: 24px 28px;
+  border: 1px solid #e8d3a2;
+  border-radius: 16px;
+  background: #fffaf1 url("/login-mobile-bg.jpg") center / cover no-repeat;
+}
+.md-profile-hero .md-profile-person {
+  display: grid;
+  grid-template-columns: minmax(0, 150px) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  max-width: 560px;
+  margin: 0 auto;
+  min-width: 0;
+}
+.md-profile-avatar-column, .md-profile-upload {display:flex;flex-direction:column;align-items:center;gap:12px;min-width:0;}
 .member-dashboard-page .md-avatar {overflow:hidden;}
 .md-avatar img {width:100%;height:100%;object-fit:cover;display:block;}
-.md-profile-hero h1 {font:700 clamp(21px,3vw,32px)/1.2 Georgia,serif;margin:0 0 8px;overflow-wrap:anywhere;color:#432a22;}
-.md-profile-hero .md-rank-badge {margin-top:8px;}
-.md-profile-hero .md-package-note {font-size:12px;max-width:300px;}
+.md-profile-hero .md-avatar {
+  width: 100%; max-width: 150px; height: auto; aspect-ratio: 1;
+  border: 0; box-shadow: none; font-size: clamp(30px, 6vw, 58px);
+}
+.md-profile-hero .md-welcome-info {min-width:0;text-align:left;}
+.md-profile-hero h1 {font:700 clamp(20px,3vw,32px)/1.15 Georgia,serif;margin:0 0 7px;overflow-wrap:anywhere;color:#432a22;}
+.member-dashboard-page .md-profile-hero .md-welcome-info p {font-size:16px;line-height:1.35;margin:4px 0;overflow-wrap:anywhere;}
+.md-profile-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;}
 .md-edit-profile {display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#ffffff;border:1px solid #c49a43;color:#805322;padding:9px 14px;border-radius:9px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;}
+.md-profile-hero .md-edit-profile, .md-profile-hero .md-rank-badge {font-size:13px;font-weight:700;padding:7px 12px;min-height:36px;border-radius:999px;margin:0;max-width:100%;line-height:1.2;overflow-wrap:anywhere;}
+.md-profile-hero .md-edit-profile {border:2px solid #c49a43;}
+.md-profile-hero .md-rank-badge {color:#fff;background:linear-gradient(180deg,#e92883,#b90762);}
+.md-profile-actions svg {flex-shrink:0;width:1.15em;height:1.15em;}
+.member-dashboard-page .md-profile-hero .md-package-note {font-size:11px;max-width:100%;margin-top:8px;}
 .md-profile-overlay {position:fixed;inset:0;z-index:10000;background:#24141c88;display:flex;align-items:center;justify-content:center;padding:16px;}
 .md-profile-dialog {width:min(440px,100%);max-height:90dvh;overflow:auto;background:#ffffff;border:1px solid #e8d3a2;border-radius:18px;padding:22px;box-shadow:0 18px 60px #0003;color:#432a22;}
 .md-profile-dialog-head,.md-profile-footer {display:flex;align-items:center;justify-content:space-between;gap:12px;}
@@ -131,88 +155,62 @@
 .md-profile-dialog button:disabled,.md-edit-profile:disabled {opacity:.55;cursor:not-allowed;}
 .member-dashboard-page .md-profile-error {color:#a51e32;background:#fff0f0;padding:10px;border-radius:8px;}
 .member-dashboard-page .md-profile-notice {color:#28663b;background:#edf7ed;padding:10px;border-radius:8px;}
-/* Keep the three profile areas side by side on mobile. */
+/* Preserve the horizontal layout on phones. */
 @media (max-width: 650px) {
   .member-dashboard-page .md-profile-hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2.15fr);
-    align-items: center;
-    gap: 10px;
-    padding: 16px 10px;
-    min-width: 0;
-  }
-  .md-profile-hero .md-brand { min-width: 0; gap: 4px; }
-  .md-profile-hero .md-profile-logo {
-    width: clamp(44px, 16vw, 82px);
-    height: auto;
-    aspect-ratio: 1;
-    max-width: 100%;
-  }
-  .md-profile-hero .md-brand > span {
-    font-size: clamp(12px, 3.8vw, 25px);
-    letter-spacing: 0;
-    overflow-wrap: anywhere;
-  }
-  .md-profile-hero .md-brand small {
-    font-size: clamp(7px, 1.7vw, 10px);
-    letter-spacing: .04em;
-    line-height: 1.3;
-    margin-top: 0;
+    width: calc(100% - 20px);
+    margin: 12px auto;
+    padding: 16px 12px;
   }
   .md-profile-hero .md-profile-person {
-    display: grid;
-    grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr);
-    align-items: center;
-    gap: 8px;
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+    gap: 10px;
   }
-  .md-profile-hero .md-profile-avatar-column { min-width: 0; gap: 8px; }
-  .md-profile-hero .md-avatar {
-    width: clamp(42px, 15vw, 76px);
-    height: auto;
-    aspect-ratio: 1;
-    max-width: 100%;
-    font-size: clamp(20px, 7vw, 34px);
-    border-width: 2px;
-    box-shadow: 0 0 0 2px #fff9e7;
-  }
-  .md-profile-hero .md-edit-profile {
-    max-width: 100%;
-    min-height: 32px;
-    padding: 5px 4px;
-    font-size: clamp(10px, 2.5vw, 12px);
-    line-height: 1.2;
-    text-align: center;
-    white-space: normal;
-    gap: 3px;
-  }
-  .md-profile-hero .md-edit-profile svg { width: 12px; height: 12px; flex-shrink: 0; }
-  .md-profile-hero .md-welcome-info { min-width: 0; text-align: left; }
-  .md-profile-hero h1 {
-    font-size: clamp(12px, 3.7vw, 22px);
-    line-height: 1.2;
-    margin: 0 0 5px;
-    overflow-wrap: anywhere;
-  }
-  .member-dashboard-page .md-profile-hero .md-welcome-info p {
-    font-size: clamp(10px, 2.7vw, 14px);
-    line-height: 1.3;
-    margin: 4px 0;
-    overflow-wrap: anywhere;
-  }
-  .md-profile-hero .md-rank-badge {
-    max-width: 100%;
-    font-size: clamp(9px, 2.6vw, 13px);
-    padding: 4px 6px;
-    gap: 3px;
-    margin-top: 4px;
-    line-height: 1.2;
-    overflow-wrap: anywhere;
-  }
-  .md-profile-hero .md-rank-badge svg { width: 12px; height: 12px; }
-  .member-dashboard-page .md-profile-hero .md-package-note { font-size: 10px; }
+  .md-profile-hero .md-avatar {max-width: 108px;}
+  .md-profile-hero h1 {font-size:clamp(16px,4.5vw,23px);margin-bottom:5px;}
+  .member-dashboard-page .md-profile-hero .md-welcome-info p {font-size:clamp(11px,3.2vw,14px);margin:3px 0;}
+  .md-profile-actions {gap:5px;margin-top:8px;}
+  .md-profile-hero .md-edit-profile, .md-profile-hero .md-rank-badge {font-size:clamp(10px,2.7vw,12px);padding:5px 7px;min-height:32px;gap:3px;}
+  .member-dashboard-page .md-profile-hero .md-package-note {font-size:10px;}
+}
+@media (max-width: 380px) {
+  .member-dashboard-page .md-profile-hero {width:calc(100% - 16px);padding:12px 8px;}
+  .md-profile-hero .md-profile-person {grid-template-columns:minmax(0,28%) minmax(0,1fr);gap:8px;}
+  .md-profile-hero .md-edit-profile, .md-profile-hero .md-rank-badge {padding:5px 6px;}
+}
+/* FULL-WIDTH PROFILE CARD */
+
+.member-dashboard-page .md-profile-hero {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
+  background: #fffaf1 url("/login-mobile-bg.jpg")
+              center / cover no-repeat;
 }
 
-@media (max-width: 380px) {
-  .member-dashboard-page .md-profile-hero { gap: 6px; padding: 12px 8px; }
-  .md-profile-hero .md-profile-person { gap: 6px; }
-  .md-profile-hero .md-edit-profile svg { display: none; }
+/* KEEP PROFILE CONTENT CENTERED */
+
+.md-profile-hero .md-profile-person {
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+/* MOBILE RESPONSIVE */
+
+@media (max-width: 650px) {
+  .member-dashboard-page .md-profile-hero {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 20px 14px;
+  }
+
+  .md-profile-hero .md-profile-person {
+    max-width: 100%;
+    margin: 0 auto;
+  }
 }

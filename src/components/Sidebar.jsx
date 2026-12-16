@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import {
+  collection,
+  onSnapshot,
+  query,
+  where,
+  doc,
+} from "firebase/firestore";
 
 import {
   LayoutDashboard,
@@ -116,6 +122,51 @@ export default function Sidebar({
   onNotificationCountChange,
 }) {
   const { user, role, profile, logout } = useAuth();
+  const defaultAvatar = `${import.meta.env.BASE_URL}lynlou-logo.png`;
+
+const [memberPhoto, setMemberPhoto] = useState(null);
+
+useEffect(() => {
+  setMemberPhoto(null);
+
+  if (!user?.uid || role !== "member") return;
+
+  const uid = user.uid;
+
+  const unsubscribe = onSnapshot(
+    doc(db, "users", uid),
+    (snapshot) => {
+      const data = snapshot.data();
+      const photo = data?.profilePhoto;
+
+      setMemberPhoto({
+        uid,
+        photo:
+          snapshot.exists() &&
+          data?.role === "member" &&
+          data?.blocked !== true &&
+          typeof photo === "string" &&
+          photo.startsWith("data:image/jpeg;base64,")
+            ? photo
+            : "",
+      });
+    },
+    (error) => {
+      console.error("Profile photo loading error:", error);
+      setMemberPhoto(null);
+    }
+  );
+
+  return () => unsubscribe();
+}, [user?.uid, role]);
+
+const avatarSrc =
+  role === "member" &&
+  memberPhoto?.uid === user?.uid &&
+  memberPhoto?.photo
+    ? memberPhoto.photo
+    : defaultAvatar;
+
   const [notificationCounts, setNotificationCounts] = useState({
     uid: null,
     orders: null,
@@ -154,7 +205,12 @@ export default function Sidebar({
             collection(db, collectionName),
             where("status", "==", "pending")
           ),
-          (snapshot) => updateCount(key, snapshot.size),
+          (snapshot) => updateCount(
+            key,
+            collectionName === "orders"
+              ? snapshot.docs.filter((order) => !order.data().leaderId).length
+              : snapshot.size
+          ),
           (error) => {
             console.error(`Sidebar pending ${collectionName} listener:`, error);
             updateCount(key, null);
@@ -280,12 +336,23 @@ export default function Sidebar({
 
         <div className="sidebar-profile">
           <div className="profile-avatar">
-          <img
-            src={`${import.meta.env.BASE_URL}lynlou-logo.png`}
-            alt="Lynlou Skin Essentials Logo"
-            className="sidebar-profile-logo"
-          />
-        </div>
+  <img
+    key={avatarSrc}
+    src={avatarSrc}
+    alt="Profile avatar"
+    className={`sidebar-profile-logo ${
+      avatarSrc !== defaultAvatar
+        ? "sidebar-member-photo"
+        : ""
+    }`}
+    onError={(e) => {
+      if (e.currentTarget.getAttribute("src") !== defaultAvatar) {
+        e.currentTarget.src = defaultAvatar;
+        e.currentTarget.classList.remove("sidebar-member-photo");
+      }
+    }}
+  />
+</div>
 
           <div className="profile-info">
             <strong>

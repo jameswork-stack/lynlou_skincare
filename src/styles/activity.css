@@ -34,3 +34,42 @@
 .activity-page .act-error,.act-modal .act-error {background:#fff0f0;color:#a51e32;padding:12px;border-radius:8px;}
 .activity-page :is(button,input):focus-visible,.act-modal :is(button,input,textarea):focus-visible,.act-menu button:focus-visible {outline:2px solid #b80961;outline-offset:2px;}
 @media(max-width:650px){.act-card{padding:12px}.act-search{width:100%}.act-modal{padding:16px}.act-header h1{font-size:24px}.act-primary,.act-secondary{font-size:14px}}
+
+/* ACTIVITY UNREAD INDICATOR */
+
+.ma-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ma-title-row h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ma-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #b80961;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 650px) {
+  .ma-title-row {
+    gap: 5px;
+  }
+
+  .ma-unread-badge {
+    font-size: 9px;
+    padding: 3px 7px;
+  }
+}

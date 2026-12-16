@@ -1,0 +1,41 @@
+/* Preserve the original six-column desktop team table. */
+.manage-member-page .member-table.invite-team-table { min-width:720px; }
+.manage-member-page .invite-team-table :is(th,td).invite-team-number,
+.manage-member-page .invite-team-table :is(th,td).invite-team-action,
+.manage-member-page .invite-team-table td.invite-team-empty-mobile { display:none; }
+.manage-member-page .invite-team-table :is(th,td):is(.invite-team-name,.invite-team-desktop-detail,.invite-team-status),
+.manage-member-page .invite-team-table td.invite-team-empty-desktop { display:table-cell; }
+.invite-team-view { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 10px; border:1px solid #c49a43; border-radius:8px; background:white; color:#805322; line-height:1.3; font-family:inherit; font-size:12px; font-weight:600; cursor:pointer; max-width:100%; }
+.invite-team-view svg { flex-shrink:0; }
+.invite-team-view:hover { background:#fff5df; }
+.invite-team-view:focus-visible,.invite-team-close:focus-visible { outline:2px solid #b80961; outline-offset:2px; }
+.invite-team-dialog { box-sizing:border-box; width:min(460px,calc(100% - 28px)); max-height:90dvh; padding:0; border:1px solid #e8d3a2; border-radius:16px; background:white; color:#432a22; box-shadow:0 20px 60px #0003; overflow:auto; }
+.invite-team-dialog::backdrop { background:#24141c88; }
+.invite-team-detail-body { padding:20px; }
+.invite-team-detail-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.invite-team-detail-head h2 { margin:0; font-size:20px; }
+.invite-team-close { border:0; background:transparent; color:inherit; cursor:pointer; padding:6px; display:flex; }
+.invite-team-detail-list { margin:18px 0; display:grid; gap:0; }
+.invite-team-detail-list > div { padding:10px 0; border-bottom:1px solid #e8d3a2; }
+.invite-team-detail-list dt { color:#79614f; font-size:12px; margin-bottom:4px; }
+.invite-team-detail-list dd { margin:0; font-weight:600; font-size:14px; overflow-wrap:anywhere; }
+.invite-team-detail-note { color:#79614f; font-size:12px; }
+.invite-team-detail-footer { display:flex; justify-content:flex-end; margin-top:16px; }
+
+/* Mobile only: four visible columns and no horizontal swipe. */
+@media(max-width:650px) {
+  .manage-member-page .invite-team-wrapper { width:100%; min-width:0; }
+  .manage-member-page .member-table.invite-team-table { width:100%; min-width:0; table-layout:fixed; }
+  .manage-member-page .invite-team-table :is(th,td).invite-team-desktop-detail,
+  .manage-member-page .invite-team-table td.invite-team-empty-desktop { display:none; }
+  .manage-member-page .invite-team-table :is(th,td):is(.invite-team-number,.invite-team-action,.invite-team-name,.invite-team-status),
+  .manage-member-page .invite-team-table td.invite-team-empty-mobile { display:table-cell; }
+  .manage-member-page .invite-team-table :is(th,td) { padding:10px 4px; font-size:12px; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+  .manage-member-page .invite-team-table :is(th,td).invite-team-number { width:11%; text-align:center; }
+  .manage-member-page .invite-team-table :is(th,td).invite-team-name { width:40%; }
+  .manage-member-page .invite-team-table :is(th,td).invite-team-status { width:28%; text-align:center; }
+  .manage-member-page .invite-team-table :is(th,td).invite-team-action { width:21%; text-align:center; }
+  .invite-team-table .member-role-badge { max-width:100%; white-space:normal; padding:5px 4px; font-size:10px; overflow-wrap:anywhere; }
+  .invite-team-table .invite-team-view { padding:8px 6px; }
+  .invite-team-table .invite-team-view span { display:none; }
+}

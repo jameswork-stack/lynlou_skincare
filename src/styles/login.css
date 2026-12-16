@@ -269,3 +269,34 @@
     background: rgba(255, 255, 255, 0.95);
   }
 }
+
+/* TRANSPARENT LOGIN CONTAINER */
+
+.login-page .login-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* FORGOT PASSWORD LINK */
+
+.forgot-password-container {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.forgot-password-container button {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.forgot-password-container button:hover {
+  opacity: 0.75;
+}

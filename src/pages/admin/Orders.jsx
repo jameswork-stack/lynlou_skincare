@@ -123,8 +123,7 @@ export default function Orders() {
   const { user, role } = useAuth();
 
   const [allOrders, setOrders] = useState([]);
-  const [recipientFilter, setRecipientFilter] = useState("direct");
-  const orders = recipientFilter === "all" ? allOrders : allOrders.filter(order => !order.leaderId);
+  const orders = allOrders.filter(order => !order.leaderId);
   const [memberPhones, setMemberPhones] = useState({});
   const [phonesLoading, setPhonesLoading] = useState(true);
   const [phonesError, setPhonesError] = useState(false);
@@ -155,7 +154,7 @@ export default function Orders() {
   }, [actionMenu]);
   useEffect(() => {
     setActionMenu(null); setViewInfo(null);
-  }, [recipientFilter, statusFilter, search, role, user?.uid]);
+  }, [statusFilter, search, role, user?.uid]);
   useEffect(() => {
     if (!viewInfo) return;
     const key = e => { if (e.key === "Escape") setViewInfo(null); };
@@ -550,6 +549,7 @@ export default function Orders() {
         }
 
         const orderData = orderSnapshot.data();
+        if (orderData.leaderId) throw new Error("ORDER_ASSIGNED_TO_LEADER");
 
         // CHECK IF ORDER STATUS HAS ALREADY CHANGED
 
@@ -616,6 +616,8 @@ export default function Orders() {
           "The order status has already changed. " +
           "Close this form and check the latest status."
         );
+      } else if (err.message === "ORDER_ASSIGNED_TO_LEADER") {
+        setActionError("This order is assigned to a team leader. Close this form and refresh the list.");
       } else if (err.message === "INVALID_STATUS") {
         setActionError(
           "This order cannot be changed to that status."
@@ -657,7 +659,7 @@ export default function Orders() {
         <h1 className="page-title">Orders</h1>
 
         <p>
-          Manage direct orders and oversee team orders.
+          Manage orders submitted directly to the admin.
         </p>
       </div>
 
@@ -738,7 +740,7 @@ export default function Orders() {
         <div>
           <h2>Member Orders</h2>
 
-          <p>Direct orders are shown by default. Choose All Orders for team oversight.</p>
+          <p>Showing orders submitted directly to the admin.</p>
         </div>
 
         <div className="admin-orders-filters">
@@ -759,10 +761,6 @@ export default function Orders() {
             />
           </div>
 
-          <select className="admin-orders-filter-select" aria-label="Order recipient" value={recipientFilter} onChange={e => {setRecipientFilter(e.target.value); setActionMenu(null);}} disabled={updating || !!confirmAction}>
-            <option value="direct">Direct to Admin</option>
-            <option value="all">All Orders (Oversight)</option>
-          </select>
           {/* STATUS FILTER */}
 
           <select
@@ -817,7 +815,7 @@ export default function Orders() {
             <p>
               {search.trim() || statusFilter !== "all"
                 ? "Try changing your search or filter."
-                : "Member orders will appear here."}
+                : "Direct member orders will appear here."}
             </p>
           </div>
         ) : (

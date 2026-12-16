@@ -105,11 +105,15 @@ export default function Activity() {
         : <div className="ma-list">
           {records.map(record => {
             const expanded = expandedIds.has(record.id);
+            const isUnread = !viewedIds.has(record.id);
             return <article className="ma-card" key={record.id}>
             <header className="ma-card-header">
               <div className="ma-icon"><ClipboardList size={24} aria-hidden="true" /></div>
               <div className="ma-title">
-                <h2>{record.activityName || "Untitled activity"}</h2>
+                <div className="ma-title-row" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <h2 style={{ margin: 0, overflowWrap: "anywhere", minWidth: 0 }}>{record.activityName || "Untitled activity"}</h2>
+                  {isUnread && <span className="ma-unread-badge" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "4px 9px", borderRadius: 20, background: "#b80961", color: "#ffffff", fontSize: 10, fontWeight: 700, whiteSpace: "nowrap", flexShrink: 0, lineHeight: 1.3 }}>Unread</span>}
+                </div>
                 <p>Posted by Admin{formatDate(record.createdAt) && ` · ${formatDate(record.createdAt)}`}</p>
               </div>
               <button

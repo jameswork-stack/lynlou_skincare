@@ -272,3 +272,31 @@
   object-fit: contain;
   display: block;
 }
+/* SIDEBAR PROFILE AVATAR */
+
+.sidebar-profile .profile-avatar {
+  width: 55px;
+  height: 55px;
+  min-width: 55px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #ffffff;
+  border: 2px solid #c49a43;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-profile-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+  display: block;
+}
+
+.sidebar-profile-logo.sidebar-member-photo {
+  object-fit: cover;
+}
