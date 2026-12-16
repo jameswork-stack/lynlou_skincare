@@ -5,7 +5,7 @@ import { ShoppingBag, Package, PackageCheck, Clock, CheckCircle2, XCircle, Searc
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import "../../styles/orders.css";
-import { useMemberStock, MemberStockPanel, updateTeamOrderWithStock, calculateStock, checkStock } from "../../utils/memberStock";
+import { useMemberStock, updateTeamOrderWithStock, calculateStock, checkStock } from "../../utils/memberStock";
 
 const formatPrice = (price) =>
   new Intl.NumberFormat("en-PH", {
@@ -138,7 +138,6 @@ export default function Orders() {
   ].map(card=>({...card,value:card.type === "all" ? orders.length : orders.filter(o=>o.status===card.type).length}));
   return <div className="admin-orders-page">
     <div className="admin-orders-header"><h1 className="page-title">Team Orders</h1><p>Orders placed by members you directly invited. Approve, disapprove or complete orders assigned to you.</p></div>
-      <MemberStockPanel stock={stock}/>
       {stockNotice?.uid === user.uid && createPortal(
         <dialog ref={stockDialog} className="team-stock-warning-dialog" aria-labelledby="team-stock-warning-title" aria-describedby="team-stock-warning-message" onClose={() => setStockNotice(null)} onCancel={() => setStockNotice(null)}>
           <div className="team-stock-warning-body">

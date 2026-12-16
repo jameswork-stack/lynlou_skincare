@@ -15,15 +15,31 @@
   position: sticky;
   top: 0;
   z-index: 100;
+  isolation: isolate;
+  overflow: hidden;
   min-height: 76px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 15px;
   padding: 18px 30px;
-  background: rgba(255, 255, 255, 0.92);
+  background-color: rgba(255, 255, 255, 0.92);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(8px);
+}
+
+.content-header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2)),
+    url("/login-mobile-bg.jpg");
+  background-position: center, center;
+  background-size: 100% 100%, cover;
+  background-repeat: no-repeat;
+  transform: scale(1.4);
 }
 
 .header-left {

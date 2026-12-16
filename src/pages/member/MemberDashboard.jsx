@@ -35,7 +35,6 @@ import { auth, db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/memberDashboard.css";
-import { useMemberStock, MemberStockPanel } from "../../utils/memberStock";
 
 // Resize locally and encode a small JPEG data URL; no Firebase Storage.
 async function compressProfilePhoto(file) {
@@ -72,7 +71,6 @@ const rankTargets = {
 
 export default function MemberDashboard() {
   const { user, role } = useAuth();
-  const stock = useMemberStock(user?.uid, role);
   const [liveProfile, setLiveProfile] = useState(null);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({name:"",phoneNumber:""});
@@ -667,8 +665,6 @@ export default function MemberDashboard() {
           </div>
         </section>
       </div>}
-
-      <MemberStockPanel stock={stock}/>
 
       {/* PERSONAL AND GROUP SALES — above rank progress */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 12, width: "100%" }}>

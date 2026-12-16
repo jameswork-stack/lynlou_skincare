@@ -2,7 +2,10 @@
   width: 270px;
   flex-shrink: 0;
   min-height: 100vh;
-  background: linear-gradient(180deg, #fff9fc 0%, #fff2f7 100%);
+  background-color: #fff5f9;
+  background-position: center, center;
+  background-size: 100% 100%, 140% 140%;
+  background-repeat: no-repeat;
   border-right: 1px solid var(--border);
   color: var(--text-primary);
   display: flex;
