@@ -932,7 +932,7 @@ export default function ManageMember() {
                     <td>{index + 1}</td><td>{request.fullName}</td><td>{request.email}</td><td>{request.phoneNumber}</td>
                     <td>{request.teamName || members.find(m => m.id === request.inviterId)?.name || request.inviterId}</td>
                     <td>{formatDate(request.createdAt)}</td>
-                    <td><span className="member-role-badge">{inviteStatus(request.status)}</span></td>
+                    <td><span className={`member-role-badge invite-status-badge ${request.status === "pending" ? "pending" : ""}`}>{inviteStatus(request.status)}</span></td>
                     <td><button type="button" aria-label={`Invitation actions for ${request.fullName}`} aria-expanded={inviteMenu?.id === request.id} disabled={saving || showForm || actionBusy || promoting} onClick={e => toggleInviteMenu(e, request)} style={{background:"transparent",border:0,padding:8,cursor:"pointer",color:"inherit"}}><MoreVertical size={20}/></button></td>
                   </tr>
                 ))}

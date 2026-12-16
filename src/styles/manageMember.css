@@ -269,6 +269,12 @@
   font-weight: 600;
 }
 
+.invite-status-badge.pending {
+  background: #b80961;
+  color: #fff;
+  border-color: #b80961;
+}
+
 .member-table .member-empty {
   padding: 45px 20px;
   text-align: center;
