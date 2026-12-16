@@ -17,7 +17,6 @@ import {
 import {
   collection,
   doc,
-  setDoc,
   getDocFromServer,
   query,
   where,
@@ -49,6 +48,15 @@ import { useAuth } from "../../context/AuthContext";
 import "../../styles/manageMember.css";
 
 const RANKS = ["Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
+const memberNumberCounterRef = doc(db, "counters", "memberNumbers");
+const nextMemberNumber = (counter) => {
+  const lastNumber = counter.exists() ? counter.data().lastNumber : 0;
+  if (!Number.isSafeInteger(lastNumber) || lastNumber < 0 || lastNumber >= 99999) {
+    throw new Error("MEMBER_COUNTER_INVALID");
+  }
+  const value = lastNumber + 1;
+  return { value, memberNumber: String(value).padStart(5, "0") };
+};
 const getRank = (member) => member.rank ?? "No Rank";
 const nextRank = (member) => {
   // Existing legacy profiles can still be promoted to the new starting rank.
@@ -565,6 +573,8 @@ export default function ManageMember() {
           if (!invite.exists() || invite.data().status !== "pending" || invite.data().requestType !== "adminCreatesAccount" || existing.exists()) throw new Error("REQUEST_CHANGED");
           const data = invite.data();
           if (data.email !== email || data.fullName !== fullName || data.phoneNumber !== phoneNumber || inviteReviewFields.some(k => data[k] !== selectedInvite[k])) throw new Error("REQUEST_CHANGED");
+          const counter = await transaction.get(memberNumberCounterRef);
+          const allocation = nextMemberNumber(counter);
           let packageCredit = {};
           if (data.packageId) {
             const packageSnap = await transaction.get(doc(db, "packages", data.packageId));
@@ -576,11 +586,21 @@ export default function ManageMember() {
             }
             packageCredit = { packageRankProducts: lines };
           }
-          transaction.set(profileRef, { ...newProfile, inviterId: data.inviterId, teamName: data.teamName, inviteRequestId: invite.id, ...packageCredit, ...(safeInvitePhoto(data.profilePhoto) ? {profilePhoto: safeInvitePhoto(data.profilePhoto)} : {}) });
+          transaction.set(memberNumberCounterRef, { lastNumber: allocation.value, lastMemberUid: newUser.uid, updatedAt: serverTimestamp() });
+          transaction.set(profileRef, { ...newProfile, memberNumber: allocation.memberNumber, inviterId: data.inviterId, teamName: data.teamName, inviteRequestId: invite.id, ...packageCredit, ...(safeInvitePhoto(data.profilePhoto) ? {profilePhoto: safeInvitePhoto(data.profilePhoto)} : {}) });
           transaction.update(inviteRef, { status: "approved", approvedAt: serverTimestamp(), approvedBy: user.uid, memberUid: newUser.uid });
         });
       } else {
-        await setDoc(profileRef, newProfile);
+        await runTransaction(db, async transaction => {
+          const [existing, counter] = await Promise.all([
+            transaction.get(profileRef),
+            transaction.get(memberNumberCounterRef),
+          ]);
+          if (existing.exists()) throw new Error("PROFILE_EXISTS");
+          const allocation = nextMemberNumber(counter);
+          transaction.set(memberNumberCounterRef, { lastNumber: allocation.value, lastMemberUid: newUser.uid, updatedAt: serverTimestamp() });
+          transaction.set(profileRef, { ...newProfile, memberNumber: allocation.memberNumber });
+        });
       }
 
       profileSaved = true;
@@ -660,6 +680,7 @@ export default function ManageMember() {
 
       if (err.message === "PACKAGE_CHANGED") { setError("The package changed or contains unavailable products. Close and review the invitation again."); return; }
       if (err.message === "REQUEST_CHANGED") { setError("The invitation changed or was already reviewed. Close this form and review the latest request."); return; }
+      if (err.message === "MEMBER_COUNTER_INVALID") { setError("Unable to assign a member ID because the member number counter is invalid or the five-digit limit has been reached. Ask an administrator to check counters/memberNumbers."); return; }
       switch (err.code) {
         case "auth/email-already-in-use":
           setError("This email is already registered.");
@@ -828,6 +849,10 @@ export default function ManageMember() {
     });
   };
 
+  const pendingRequestCount = requests.filter(
+    (request) => request.status === "pending"
+  ).length;
+
   return (
     <div className="manage-member-page">
 
@@ -846,8 +871,21 @@ export default function ManageMember() {
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <button type="button" className="add-member-btn" onClick={() => setShowRequests(v => !v)} aria-expanded={showRequests}>
-          <ClipboardList size={19} /> {showRequests ? "Hide Request List" : "Request List"} ({requests.filter(r => r.status === "pending").length})
+        <button
+          type="button"
+          className="add-member-btn request-list-btn"
+          onClick={() => setShowRequests(v => !v)}
+          aria-expanded={showRequests}
+        >
+          <ClipboardList size={19} />
+          <span>{showRequests ? "Hide Request List" : "Request List"}</span>
+          {pendingRequestCount > 0 && (
+            <span className="request-list-count">
+              {pendingRequestCount > 99
+                ? "99+"
+                : pendingRequestCount}
+            </span>
+          )}
         </button>
         <button
           className="add-member-btn"
@@ -886,12 +924,12 @@ export default function ManageMember() {
           <div className="member-list-header"><div><h2>Invite Request List</h2><p>Review requests submitted by existing members.</p></div></div>
           {approvalError && <div className="member-form-error" role="alert">{approvalError}</div>}
           <div className="member-table-wrapper">
-            <table className="member-table" style={{ minWidth: 850 }}>
-              <thead><tr><th>Full Name</th><th>Email</th><th>Phone</th><th>Team Name</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
+            <table className="member-table request-list-table">
+              <thead><tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone</th><th>Team Name</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
               <tbody>
-                {requestsLoading || requestsError || !requests.length ? <tr><td colSpan={7} className="member-empty">{requestsLoading ? "Loading requests..." : requestsError || "No invite requests yet."}</td></tr> : requests.map(request => (
+                {requestsLoading || requestsError || !requests.length ? <tr><td colSpan={8} className="member-empty">{requestsLoading ? "Loading requests..." : requestsError || "No invite requests yet."}</td></tr> : requests.map((request, index) => (
                   <tr key={request.id}>
-                    <td>{request.fullName}</td><td>{request.email}</td><td>{request.phoneNumber}</td>
+                    <td>{index + 1}</td><td>{request.fullName}</td><td>{request.email}</td><td>{request.phoneNumber}</td>
                     <td>{request.teamName || members.find(m => m.id === request.inviterId)?.name || request.inviterId}</td>
                     <td>{formatDate(request.createdAt)}</td>
                     <td><span className="member-role-badge">{inviteStatus(request.status)}</span></td>
@@ -993,7 +1031,7 @@ export default function ManageMember() {
         {/* MEMBER TABLE */}
 
         <div className="member-table-wrapper">
-          <table className="member-table">
+          <table className="member-table member-list-table">
             <thead>
               <tr>
                 <th>No.</th>
@@ -1128,6 +1166,7 @@ export default function ManageMember() {
               </div>
               <dl style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,180px),1fr))",gap:10,margin:"16px 0",overflowWrap:"anywhere"}}>
                 {[
+                  ["Member ID", typeof viewedProfile.memberNumber === "string" && /^[0-9]+$/.test(viewedProfile.memberNumber) ? viewedProfile.memberNumber.padStart(5, "0") : "—"],
                   ["Full Name",viewedProfile.name],
                   ["Email Address",viewedProfile.email],
                   ["Phone Number",viewedProfile.phoneNumber],

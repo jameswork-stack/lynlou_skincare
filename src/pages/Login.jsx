@@ -94,7 +94,7 @@ export default function Login() {
           />
 
           <div className="login-brand-subtitle">
-            Your journey to a more vibrant<br></br> starts here!
+            Your journey to a more vibrant<br></br>You starts here!
           </div>
 
           <div className="login-divider" />

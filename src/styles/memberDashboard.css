@@ -106,7 +106,7 @@
 /* Append to the existing memberDashboard.css. */
 .member-dashboard-page .md-profile-hero {display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr);align-items:center;gap:28px;padding:28px;background:#ffffff;border:1px solid #e8d3a2;border-radius:16px;}
 .md-profile-hero .md-brand {margin:0;gap:5px;text-align:center;}
-.md-profile-logo {width:150px;height:150px;border-radius:50%;object-fit:contain;background:#fff; border:1px solid #e8d3a2;}
+.md-profile-logo {width:180px;height:180px;border-radius:50%;object-fit:contain;background:#fff;}
 .md-profile-hero .md-brand > span {font-size:clamp(26px,3vw,42px);}
 .md-profile-person {display:flex;align-items:center;justify-content:center;gap:24px;min-width:0;}
 .md-profile-avatar-column,.md-profile-upload {display:flex;flex-direction:column;align-items:center;gap:12px;flex-shrink:0;}

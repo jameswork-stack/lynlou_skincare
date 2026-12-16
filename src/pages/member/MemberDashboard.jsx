@@ -544,6 +544,7 @@ export default function MemberDashboard() {
           <div className="md-welcome-info">
             <h1>{currentProfile?.name || "Member"}</h1>
             <p>{currentProfile?.phoneNumber || "No phone number"}</p>
+            <p>Member ID: {typeof currentProfile?.memberNumber === "string" && /^[0-9]+$/.test(currentProfile.memberNumber) ? currentProfile.memberNumber.padStart(5, "0") : "—"}</p>
             <span className="md-rank-badge"><Medal size={19}/>{rankLoading ? "Loading..." : rankError ? "Rank unavailable" : memberRank}</span>
             {!rankLoading && !rankError && packageQuantity > 0 && <p className="md-package-note">Rank progress includes {packageQuantity} pcs from your approved registration package.</p>}
           </div>

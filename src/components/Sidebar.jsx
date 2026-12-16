@@ -265,7 +265,7 @@ export default function Sidebar({
 
     <div>
       <h2>Lynlou Skin Essentials</h2>
-      <span>Your journey to a more vibrant starts here!</span>
+      <span>Your journey to a more vibrant You starts here!</span>
     </div>
   </div>
 

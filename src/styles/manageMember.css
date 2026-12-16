@@ -627,6 +627,31 @@
   min-width: 140px;
 }
 
+.request-list-btn {
+  position: relative;
+  padding-right: 52px;
+}
+
+.request-list-count {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  background: #b80961;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* Append to manageMember.css */
 .invite-package-picker { border:0; padding:0; margin:0 0 18px; min-width:0; }
 .invite-package-picker legend { font-weight:600; color:var(--text-primary,#432a22); margin-bottom:10px; }
@@ -644,3 +669,72 @@
 .invite-package-info table { width:100%; border-collapse:collapse; font-size:13px; }
 .invite-package-info th,.invite-package-info td { padding:9px 6px; border-bottom:1px solid #e8d3a2; text-align:left; }
 .invite-package-info th:last-child,.invite-package-info td:last-child { text-align:right; white-space:nowrap; }
+
+@media (max-width: 768px) {
+  .request-list-table,
+  .member-list-table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .request-list-table th:nth-child(3),
+  .request-list-table th:nth-child(4),
+  .request-list-table th:nth-child(5),
+  .request-list-table th:nth-child(6),
+  .request-list-table td:nth-child(3),
+  .request-list-table td:nth-child(4),
+  .request-list-table td:nth-child(5),
+  .request-list-table td:nth-child(6),
+  .member-list-table th:nth-child(n+3):not(:nth-child(6)):not(:last-child),
+  .member-list-table td:nth-child(n+3):not(:nth-child(6)):not(:last-child) {
+    display: none;
+  }
+
+  .request-list-table th,
+  .request-list-table td,
+  .member-list-table th,
+  .member-list-table td {
+    padding: 12px 6px;
+  }
+
+  .request-list-table th:first-child,
+  .request-list-table td:first-child,
+  .member-list-table th:first-child,
+  .member-list-table td:first-child {
+    width: 40px;
+  }
+
+  .request-list-table th:last-child,
+  .request-list-table td:last-child,
+  .member-list-table th:last-child,
+  .member-list-table td:last-child {
+    width: 56px;
+    min-width: 0;
+    padding-right: 4px;
+    padding-left: 4px;
+    text-align: center;
+  }
+
+  .request-list-table th:nth-child(7),
+  .request-list-table td:nth-child(7) {
+    width: 88px;
+  }
+
+  .member-list-table th:nth-child(6),
+  .member-list-table td:nth-child(6) {
+    width: 100px;
+  }
+
+  .request-list-table td:nth-child(2),
+  .member-list-table td:nth-child(2),
+  .member-list-table td:nth-child(6) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .request-list-table td:nth-child(7) .member-role-badge,
+  .member-list-table td:nth-child(6) .member-role-badge {
+    padding: 5px 7px;
+    white-space: normal;
+  }
+}
