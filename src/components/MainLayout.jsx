@@ -12,12 +12,14 @@ export default function MainLayout() {
 
   const [isSidebarOpen, setIsSidebarOpen] =
     useState(false);
+  const [notificationCount, setNotificationCount] = useState(0);
 
   return (
     <div className="main-layout">
       <Sidebar
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
+        onNotificationCountChange={setNotificationCount}
       />
 
       <div className="main-content">
@@ -25,10 +27,19 @@ export default function MainLayout() {
           <div className="header-left">
             <button
               className="menu-btn"
-              aria-label="Open sidebar"
+              aria-label={
+                notificationCount > 0
+                  ? `Open sidebar, ${notificationCount} notifications`
+                  : "Open sidebar"
+              }
               onClick={() => setIsSidebarOpen(true)}
             >
               <Menu size={24} />
+              {notificationCount > 0 && (
+                <span className="menu-notification" aria-hidden="true">
+                  {notificationCount > 99 ? "99+" : notificationCount}
+                </span>
+              )}
             </button>
 
             <h3>Lynlou Skin Essentials</h3>

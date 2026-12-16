@@ -113,6 +113,7 @@ const memberLinks = [
 export default function Sidebar({
   isOpen,
   onClose,
+  onNotificationCountChange,
 }) {
   const { user, role, profile, logout } = useAuth();
   const [notificationCounts, setNotificationCounts] = useState({
@@ -223,6 +224,20 @@ export default function Sidebar({
     notificationCounts.uid === user?.uid
       ? notificationCounts
       : null;
+
+  useEffect(() => {
+    const counts =
+      role === "admin"
+        ? [currentNotificationCounts?.orders, currentNotificationCounts?.members]
+        : role === "member"
+        ? [currentNotificationCounts?.teamOrders, currentNotificationCounts?.activities]
+        : [];
+    const total = counts.reduce(
+      (sum, count) => sum + (typeof count === "number" ? count : 0),
+      0
+    );
+    onNotificationCountChange(total);
+  }, [currentNotificationCounts, onNotificationCountChange, role]);
 
   const handleLogout = async () => {
     try {
