@@ -59,7 +59,16 @@ const nextRank = (member) => {
 
 const inviteStatus = status => ({ pending: "Pending", approved: "Approved", disapproved: "Disapproved", draft: "Not submitted" }[status] || "Unknown");
 const invitePrice = value => typeof value === "number" && Number.isFinite(value) ? new Intl.NumberFormat("en-PH", {style:"currency",currency:"PHP"}).format(value) : "—";
-const inviteReviewFields = ["fullName", "email", "phoneNumber", "inviterId", "teamName", "packageId", "packageName", "packagePrice"];
+const safeInvitePhoto = value => typeof value === "string" && value.length <= 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+function InvitePhoto({ value, name }) {
+  const photo = safeInvitePhoto(value);
+  return <div style={{position:"relative",width:112,height:112,borderRadius:"50%",overflow:"hidden",border:"2px solid #c49a43",background:"#fff5df",display:"grid",placeItems:"center",fontSize:36,color:"#805322",margin:"0 auto"}}>
+    {(name?.trim() || "Member").charAt(0).toUpperCase()}
+    {photo && <img key={photo} src={photo} alt="Invited member profile" onError={e=>{e.currentTarget.style.display="none";}} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>}
+  </div>;
+}
+
+const inviteReviewFields = ["fullName", "email", "phoneNumber", "inviterId", "teamName", "packageId", "packageName", "packagePrice", "profilePhoto"];
 // Package quantities are snapshotted at approval, never recalculated from later edits.
 const readPackageLines = (data, invite) => {
   if (!data || data.packageName !== invite.packageName || data.price !== invite.packagePrice || !Array.isArray(data.products) || !data.products.length || data.products.length > 8) throw new Error("PACKAGE_CHANGED");
@@ -567,7 +576,7 @@ export default function ManageMember() {
             }
             packageCredit = { packageRankProducts: lines };
           }
-          transaction.set(profileRef, { ...newProfile, inviterId: data.inviterId, teamName: data.teamName, inviteRequestId: invite.id, ...packageCredit });
+          transaction.set(profileRef, { ...newProfile, inviterId: data.inviterId, teamName: data.teamName, inviteRequestId: invite.id, ...packageCredit, ...(safeInvitePhoto(data.profilePhoto) ? {profilePhoto: safeInvitePhoto(data.profilePhoto)} : {}) });
           transaction.update(inviteRef, { status: "approved", approvedAt: serverTimestamp(), approvedBy: user.uid, memberUid: newUser.uid });
         });
       } else {
@@ -910,6 +919,7 @@ export default function ManageMember() {
         <div className="member-modal-overlay" onClick={() => setViewInviteId(null)}>
           <div className="member-modal" role="dialog" aria-modal="true" aria-labelledby="invite-view-title" onClick={e => e.stopPropagation()} style={{maxHeight:"90vh",overflowY:"auto"}}>
             <div className="member-modal-header"><div className="member-modal-title"><div className="member-modal-icon"><Eye size={23}/></div><div><h2 id="invite-view-title">Invitation Details</h2><p>Review the submitted invitation.</p></div></div><button type="button" autoFocus className="member-close-btn" aria-label="Close details" onClick={() => setViewInviteId(null)}><X size={23}/></button></div>
+            {viewedInvite && <div style={{textAlign:"center",margin:"12px 0"}}><InvitePhoto value={viewedInvite.profilePhoto} name={viewedInvite.fullName}/><p>{safeInvitePhoto(viewedInvite.profilePhoto) ? "Submitted profile picture" : "No profile picture attached"}</p></div>}
             {viewedInvite ? <dl style={{display:"grid",gap:12,overflowWrap:"anywhere"}}>{[
               ["Full Name",viewedInvite.fullName],["Email Address",viewedInvite.email],["Phone Number",viewedInvite.phoneNumber],["Team Name",viewedInvite.teamName],["Selected Package",viewedInvite.packageName || "No package recorded"],["Package Price",invitePrice(viewedInvite.packagePrice)],["Date Submitted",formatDate(viewedInvite.createdAt)],["Status",inviteStatus(viewedInvite.status)],["Date Reviewed",formatDate(viewedInvite.approvedAt || viewedInvite.disapprovedAt)]
             ].map(([label,value]) => <div key={label} style={{padding:"10px 12px",border:"1px solid var(--border,#f1d9e4)",borderRadius:8}}><dt style={{fontSize:12,color:"var(--text-secondary,#8b6b79)"}}>{label}</dt><dd style={{margin:0,fontWeight:600}}>{value || "—"}</dd></div>)}</dl> : <p>Request no longer available.</p>}
@@ -1256,6 +1266,7 @@ export default function ManageMember() {
                 </div>
               )}
 
+              {selectedInvite && <div style={{textAlign:"center",margin:"0 0 18px",padding:12,border:"1px solid #e8d3a2",borderRadius:12}}><InvitePhoto value={selectedInvite.profilePhoto} name={selectedInvite.fullName}/><p>{safeInvitePhoto(selectedInvite.profilePhoto) ? "Submitted profile picture" : "No profile picture attached"}</p></div>}
               {/* EMAIL ADDRESS */}
 
               <div className="member-form-group">

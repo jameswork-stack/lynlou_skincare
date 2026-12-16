@@ -14,4 +14,5 @@
 .rw-content p { margin:0 0 14px; white-space:pre-wrap; line-height:1.5; }
 .rw-date { display:flex; align-items:center; gap:6px; color:#8b6b79; font-size:12px; }
 .rw-empty { color:#8b6b79; text-align:center; padding:30px 12px; }
+.rw-banner { display:block; width:100%; height:auto; margin:24px auto 0; border-radius:14px; }
 @media(max-width:600px) { .rw-list { padding:15px; } .rw-summary-content { padding:15px; } .rw-card { padding:14px; } }

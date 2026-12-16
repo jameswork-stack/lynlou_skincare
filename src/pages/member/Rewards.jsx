@@ -42,6 +42,11 @@ export default function Rewards() {
           <span className="rw-icon"><Gift size={25}/></span><div className="rw-content"><h3>{reward.rewardName}</h3><p>{reward.rewardDetails}</p><span className="rw-date"><CalendarDays size={15}/> Awarded: {formatDate(reward.createdAt)}</span></div>
         </article>)}</div>}
       </section>
+      <img
+        className="rw-banner"
+        src="/lynlou-rewards-banner.png"
+        alt="Lynlou Skin Essentials personal and group sales rewards"
+      />
     </div>
   );
 }

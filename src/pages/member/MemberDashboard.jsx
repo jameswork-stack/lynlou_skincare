@@ -535,7 +535,6 @@ export default function MemberDashboard() {
       <header className="md-hero md-profile-hero">
         <div className="md-brand">
           <img className="md-profile-logo" src={`${import.meta.env.BASE_URL}lynlou-logo.png`} alt="Lynlou logo" />
-          <span>LYNLOU</span><small>SKIN ESSENTIALS</small>
         </div>
         <div className="md-profile-person">
           <div className="md-profile-avatar-column">

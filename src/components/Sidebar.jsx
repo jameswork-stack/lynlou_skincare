@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 
 import {
   LayoutDashboard,
@@ -12,9 +14,17 @@ import {
   LogOut,
   X,
   Flower2,
+  FileBarChart
 } from "lucide-react";
 
+
 import { useAuth } from "../context/AuthContext";
+import { db } from "../firebase";
+import {
+  ACTIVITY_READ_STATE_EVENT,
+  activityReadStorageKey,
+  getViewedActivityIds,
+} from "../utils/activityReadState";
 
 import "../styles/sidebar.css";
 
@@ -45,9 +55,19 @@ const adminLinks = [
     icon: ShoppingCart,
   },
   {
+    name: "Activity",
+    path: "/admin/activity",
+    icon: ClipboardList,
+  },
+  {
     name: "Sales",
     path: "/admin/sales",
     icon: ChartNoAxesCombined,
+  },
+  {
+    name: "Report",
+    path: "/admin/report",
+    icon: FileBarChart,
   },
 ];
 
@@ -77,6 +97,12 @@ const memberLinks = [
     path: "/member/invite-member",
     icon: UserPlus,
   },
+
+  {
+    name: "Activity",
+    path: "/member/activity",
+    icon: ClipboardList,
+  },
   {
     name: "Rewards",
     path: "/member/rewards",
@@ -89,6 +115,13 @@ export default function Sidebar({
   onClose,
 }) {
   const { user, role, profile, logout } = useAuth();
+  const [notificationCounts, setNotificationCounts] = useState({
+    uid: null,
+    orders: null,
+    members: null,
+    teamOrders: null,
+    activities: null,
+  });
 
   const links =
     role === "admin"
@@ -96,6 +129,100 @@ export default function Sidebar({
       : role === "member"
       ? memberLinks
       : [];
+
+  useEffect(() => {
+    if (!user?.uid || (role !== "admin" && role !== "member")) return;
+
+    const uid = user.uid;
+    let active = true;
+    const updateCount = (key, value) => {
+      if (!active) return;
+      setNotificationCounts((current) => ({
+        ...(current.uid === uid
+          ? current
+          : { uid, orders: null, members: null, teamOrders: null, activities: null }),
+        [key]: value,
+      }));
+    };
+
+    const subscriptions = [];
+    if (role === "admin") {
+      const subscribeToPendingCount = (key, collectionName) =>
+        onSnapshot(
+          query(
+            collection(db, collectionName),
+            where("status", "==", "pending")
+          ),
+          (snapshot) => updateCount(key, snapshot.size),
+          (error) => {
+            console.error(`Sidebar pending ${collectionName} listener:`, error);
+            updateCount(key, null);
+          }
+        );
+
+      subscriptions.push(subscribeToPendingCount("orders", "orders"));
+      subscriptions.push(subscribeToPendingCount("members", "memberInvites"));
+    } else {
+      subscriptions.push(
+        onSnapshot(
+          query(collection(db, "orders"), where("leaderId", "==", uid)),
+          (snapshot) =>
+            updateCount(
+              "teamOrders",
+              snapshot.docs.filter((order) => order.data().status === "pending").length
+            ),
+          (error) => {
+            console.error("Sidebar pending team orders listener:", error);
+            updateCount("teamOrders", null);
+          }
+        )
+      );
+
+      let activityIds = [];
+      const updateUnreadActivities = () => {
+        const viewedIds = getViewedActivityIds(uid);
+        updateCount(
+          "activities",
+          activityIds.filter((id) => !viewedIds.has(id)).length
+        );
+      };
+      const refreshViewedActivities = (event) => {
+        if (event.detail?.uid === uid) updateUnreadActivities();
+      };
+      const refreshFromStorage = (event) => {
+        if (event.key === activityReadStorageKey(uid)) updateUnreadActivities();
+      };
+      window.addEventListener(ACTIVITY_READ_STATE_EVENT, refreshViewedActivities);
+      window.addEventListener("storage", refreshFromStorage);
+      subscriptions.push(
+        onSnapshot(
+          collection(db, "activities"),
+          (snapshot) => {
+            activityIds = snapshot.docs.map((activity) => activity.id);
+            updateUnreadActivities();
+          },
+          (error) => {
+            console.error("Sidebar unread activities listener:", error);
+            updateCount("activities", null);
+          }
+        )
+      );
+      subscriptions.push(() => {
+        window.removeEventListener(ACTIVITY_READ_STATE_EVENT, refreshViewedActivities);
+        window.removeEventListener("storage", refreshFromStorage);
+      });
+    }
+
+    return () => {
+      active = false;
+      subscriptions.forEach((unsubscribe) => unsubscribe());
+    };
+  }, [role, user?.uid]);
+
+  const currentNotificationCounts =
+    notificationCounts.uid === user?.uid
+      ? notificationCounts
+      : null;
 
   const handleLogout = async () => {
     try {
@@ -123,7 +250,7 @@ export default function Sidebar({
 
     <div>
       <h2>Lynlou Skin Essentials</h2>
-      <span>Luxury Beauty & Wellness</span>
+      <span>Your journey to a more vibrant starts here!</span>
     </div>
   </div>
 
@@ -165,12 +292,29 @@ export default function Sidebar({
         <nav className="sidebar-nav">
           {links.map((link) => {
             const Icon = link.icon;
+            const notificationCount =
+              link.path === "/admin/orders"
+                ? currentNotificationCounts?.orders
+                : link.path === "/admin/manage-member"
+                ? currentNotificationCounts?.members
+                : link.path === "/member/orders"
+                ? currentNotificationCounts?.teamOrders
+                : link.path === "/member/activity"
+                ? currentNotificationCounts?.activities
+                : null;
+            const notificationLabel =
+              link.path === "/member/activity" ? "unread" : "pending";
 
             return (
               <NavLink
                 key={link.path}
                 to={link.path}
                 onClick={onClose}
+                aria-label={
+                  notificationCount > 0
+                    ? `${link.name}, ${notificationCount} ${notificationLabel}`
+                    : undefined
+                }
                 className={({ isActive }) =>
                   `sidebar-link ${
                     isActive ? "active" : ""
@@ -179,6 +323,11 @@ export default function Sidebar({
               >
                 <Icon size={19} />
                 <span>{link.name}</span>
+                {notificationCount > 0 && (
+                  <span className="sidebar-notification" aria-hidden="true">
+                    {notificationCount > 99 ? "99+" : notificationCount}
+                  </span>
+                )}
               </NavLink>
             );
           })}

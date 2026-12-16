@@ -1,11 +1,11 @@
-/* Lynlou member dashboard — cream, gold and magenta, matching admin dashboard */
+/* Lynlou member dashboard — white, gold and magenta, matching admin dashboard */
 .member-dashboard-page {
   --md-ink: #432a22;
   --md-muted: #79614f;
   --md-pink: #b80961;
   --md-gold: #c49a43;
   --md-edge: #e8d3a2;
-  --md-panel: linear-gradient(145deg, #fffdf7, #fff5df);
+  --md-panel: #ffffff;
   display: grid;
   gap: 18px;
   width: 100%;
@@ -29,7 +29,7 @@
 }
 .member-dashboard-page *, .member-dashboard-page *::before, .member-dashboard-page *::after { box-sizing: border-box; }
 .member-dashboard-page p { margin: 6px 0; color: var(--md-muted); font-size: 14px; line-height: 1.5; }
-.md-hero { padding: 14px 18px 26px; border: 1px solid #efdfb9; border-radius: 18px; background: radial-gradient(ellipse at 95% 95%, #f6d78370, transparent 55%), linear-gradient(120deg,#fffdf7,#fff1cf); }
+.md-hero { padding: 14px 18px 26px; border: 1px solid #efdfb9; border-radius: 18px; background: #ffffff; }
 .md-brand { display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 18px; }
 .md-brand > span { font-family: Tahoma, Arial, sans-serif; font-size: clamp(36px,5vw,58px); letter-spacing: .035em; line-height: 1; color: #805322; }
 .md-brand small { font-size: 12px; letter-spacing: .28em; font-weight: 700; color: #3d2a24; margin-top: 5px; }
@@ -65,7 +65,7 @@
 .purchase-progress-action { justify-content: center; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--md-edge); color: var(--md-pink); font-size: 14px; font-weight: 700; }
 .requirements-close-btn { flex-shrink: 0; display: grid; place-items: center; border: 1px solid var(--md-edge); background: #fffaf0; color: var(--md-ink); border-radius: 50%; width: 36px; height: 36px; cursor: pointer; }
 .requirements-list, .completed-products-section { display: grid; gap: 12px; margin-top: 18px; }
-.requirement-product-item, .completed-product-row { padding: 14px; background: linear-gradient(110deg,#fffdf8,#fff4df); border: 1px solid #eddcb7; border-radius: 13px; }
+.requirement-product-item, .completed-product-row { padding: 14px; background: #ffffff; border: 1px solid #eddcb7; border-radius: 13px; }
 .requirement-product-name h3 { font-size: 16px; }
 .requirement-product-icon { width: 40px; height: 40px; }
 .requirement-product-header { flex-wrap: wrap; }
@@ -104,9 +104,9 @@
 @media(prefers-reduced-motion: reduce) { .member-dashboard-page *, .member-dashboard-page *::before, .member-dashboard-page *::after { transition: none !important; } }
 
 /* Append to the existing memberDashboard.css. */
-.member-dashboard-page .md-profile-hero {display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr);align-items:center;gap:28px;padding:28px;background:linear-gradient(125deg,#fffdf7,#fff0cf);border:1px solid #e8d3a2;border-radius:16px;}
+.member-dashboard-page .md-profile-hero {display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr);align-items:center;gap:28px;padding:28px;background:#ffffff;border:1px solid #e8d3a2;border-radius:16px;}
 .md-profile-hero .md-brand {margin:0;gap:5px;text-align:center;}
-.md-profile-logo {width:108px;height:108px;border-radius:50%;object-fit:contain;background:#fff; border:1px solid #e8d3a2;}
+.md-profile-logo {width:150px;height:150px;border-radius:50%;object-fit:contain;background:#fff; border:1px solid #e8d3a2;}
 .md-profile-hero .md-brand > span {font-size:clamp(26px,3vw,42px);}
 .md-profile-person {display:flex;align-items:center;justify-content:center;gap:24px;min-width:0;}
 .md-profile-avatar-column,.md-profile-upload {display:flex;flex-direction:column;align-items:center;gap:12px;flex-shrink:0;}
@@ -115,9 +115,9 @@
 .md-profile-hero h1 {font:700 clamp(21px,3vw,32px)/1.2 Georgia,serif;margin:0 0 8px;overflow-wrap:anywhere;color:#432a22;}
 .md-profile-hero .md-rank-badge {margin-top:8px;}
 .md-profile-hero .md-package-note {font-size:12px;max-width:300px;}
-.md-edit-profile {display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#fffdf8;border:1px solid #c49a43;color:#805322;padding:9px 14px;border-radius:9px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;}
+.md-edit-profile {display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#ffffff;border:1px solid #c49a43;color:#805322;padding:9px 14px;border-radius:9px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;}
 .md-profile-overlay {position:fixed;inset:0;z-index:10000;background:#24141c88;display:flex;align-items:center;justify-content:center;padding:16px;}
-.md-profile-dialog {width:min(440px,100%);max-height:90dvh;overflow:auto;background:#fffdf8;border:1px solid #e8d3a2;border-radius:18px;padding:22px;box-shadow:0 18px 60px #0003;color:#432a22;}
+.md-profile-dialog {width:min(440px,100%);max-height:90dvh;overflow:auto;background:#ffffff;border:1px solid #e8d3a2;border-radius:18px;padding:22px;box-shadow:0 18px 60px #0003;color:#432a22;}
 .md-profile-dialog-head,.md-profile-footer {display:flex;align-items:center;justify-content:space-between;gap:12px;}
 .md-profile-dialog-head button {border:0;background:transparent;color:#432a22;cursor:pointer;padding:6px;}
 .md-profile-upload {margin:20px 0;}

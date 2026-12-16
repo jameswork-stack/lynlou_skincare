@@ -89,13 +89,9 @@ export default function Login() {
 
           <img
             className="login-logo"
-            src="/lynlou-logo.jpg"
+            src="/lynlou-logo.png"
             alt="Lynlou Skin Essentials"
           />
-
-          <div className="login-brand-name">
-            Lynlou Skin Essentials
-          </div>
 
           <div className="login-brand-subtitle">
             Your journey to a more vibrant<br></br> starts here!

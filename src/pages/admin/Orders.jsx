@@ -1,4 +1,6 @@
 import { createPortal } from "react-dom";
+import { jsPDF } from "jspdf";
+import { autoTable } from "jspdf-autotable";
 import { useState, useEffect, useRef } from "react";
 
 import {
@@ -21,6 +23,7 @@ import {
   XCircle,
   Search,
   MoreVertical,
+  Printer,
   Eye,
   CalendarDays,
   UserRound,
@@ -166,7 +169,7 @@ export default function Orders() {
     setActionMenu(old => old?.id === order.id ? null : {
       id: order.id,
       left: Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218)),
-      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 220)),
+      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 280)),
     });
   };
 
@@ -178,6 +181,7 @@ export default function Orders() {
 
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [pdfError, setPdfError] = useState("");
   const [success, setSuccess] = useState("");
   const [rankNotice, setRankNotice] = useState("");
   const [syncingRanks, setSyncingRanks] = useState(false);
@@ -320,6 +324,88 @@ export default function Orders() {
     phonesLoading ? "Loading..." :
     phonesError ? "Unable to load phone number" :
     getMemberPhone(order) || "Not provided";
+
+  // Generate the order PDF locally; no database writes or external uploads.
+  const downloadOrderPdf = (order) => {
+    setActionMenu(null);
+    setPdfError("");
+    if (role !== "admin" || !user?.uid) return;
+    try {
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      // Standard PDF fonts do not reliably support the peso symbol.
+      const amount = (value, cents) => {
+        const n = Number.isSafeInteger(cents) && cents >= 0 ? cents / 100 : value;
+        return typeof n === "number" && Number.isFinite(n) && n >= 0
+          ? "PHP " + n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          : "Not recorded";
+      };
+      const txt = value => String(value ?? "Not recorded").replace(/[\u0000-\u001f\u007f]/g, " ");
+      const id = txt(order.id);
+      pdf.setProperties({ title: `Order ${id} - Lynlou Skin Essentials` });
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(20);
+      pdf.setTextColor(128, 83, 34);
+      pdf.text("LYNLOU SKIN ESSENTIALS", 105, 19, { align: "center" });
+      pdf.setFontSize(13);
+      pdf.setTextColor(184, 9, 97);
+      pdf.text("ORDER SUMMARY", 105, 27, { align: "center" });
+      pdf.setDrawColor(196, 154, 67);
+      pdf.line(14, 32, 196, 32);
+      const common = {
+        margin: { left: 14, right: 14, top: 15, bottom: 20 },
+        styles: { font: "helvetica", fontSize: 10, cellPadding: 3, overflow: "linebreak", textColor: [67, 42, 34], lineColor: [232, 211, 162], lineWidth: 0.2 },
+        headStyles: { fillColor: [184, 9, 97], textColor: [255, 255, 255] },
+        alternateRowStyles: { fillColor: [255, 250, 239] },
+        theme: "grid",
+      };
+      const details = [
+        ["Order ID", id],
+        ["Order date", formatDate(order.createdAt)],
+        ["Status", statusLabels[order.status] || "Unknown"],
+        ["Member name", txt(order.memberName || "Unknown member")],
+        ["Email", txt(order.memberEmail || "Not recorded")],
+        ["Phone", txt(phonesLoading ? "Not yet loaded" : getPhoneLabel(order))],
+        ["Rank at order", txt(order.rank || "Not recorded")],
+      ];
+      if (order.approvedAt) details.push(["Approved", formatDate(order.approvedAt)]);
+      if (order.completedAt) details.push(["Completed", formatDate(order.completedAt)]);
+      if (order.cancelledAt) details.push(["Disapproved", formatDate(order.cancelledAt)]);
+      autoTable(pdf, { ...common, startY: 37, head: [["Order / Member Information", "Details"]], body: details, columnStyles: { 0: { cellWidth: 55, fontStyle: "bold" } } });
+      const items = Array.isArray(order.items) ? order.items : [];
+      autoTable(pdf, {
+        ...common,
+        startY: pdf.lastAutoTable.finalY + 8,
+        head: [["Product Name", "Unit Price", "Qty", "Subtotal"]],
+        body: items.length ? items.map(item => [
+          txt(item?.productName || "Unknown product"),
+          amount(item?.price, item?.unitPriceCents),
+          txt(item?.quantity),
+          amount(item?.subtotal, Number.isSafeInteger(item?.unitPriceCents) && Number.isSafeInteger(item?.quantity) ? item.unitPriceCents * item.quantity : undefined),
+        ]) : [["No items recorded", "", "", ""]],
+        columnStyles: { 0: { cellWidth: 72 }, 1: { cellWidth: 42, halign: "right" }, 2: { cellWidth: 18, halign: "center" }, 3: { cellWidth: 50, halign: "right" } },
+      });
+      autoTable(pdf, {
+        ...common, startY: pdf.lastAutoTable.finalY + 6,
+        body: [["Total Quantity", txt(order.totalQuantity)], ["TOTAL AMOUNT", amount(order.totalPrice, order.totalCents)]],
+        styles: { ...common.styles, fontStyle: "bold", fontSize: 12 },
+        columnStyles: { 0: { cellWidth: 100 }, 1: { halign: "right", textColor: [184, 9, 97] } },
+        rowPageBreak: "avoid",
+      });
+      const pages = pdf.getNumberOfPages();
+      for (let page = 1; page <= pages; page++) {
+        pdf.setPage(page);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+        pdf.setTextColor(121, 97, 79);
+        pdf.text("Order record - not an official tax invoice", 14, 284);
+        pdf.text(`Page ${page} of ${pages}`, 196, 284, { align: "right" });
+      }
+      pdf.save(`Lynlou-Order-${id.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`);
+    } catch (err) {
+      console.error("Order PDF error:", err);
+      setPdfError("Unable to generate the order PDF. Please try again.");
+    }
+  };
 
   // =================================
   // SUMMARY CARDS
@@ -601,6 +687,8 @@ export default function Orders() {
         </div>
       )}
 
+      {pdfError && <div className="admin-order-action-error" role="alert">{pdfError}</div>}
+
       {/* SUMMARY CARDS */}
 
       <div className="admin-orders-summary">
@@ -825,6 +913,7 @@ export default function Orders() {
         return createPortal(<div onClick={e => e.stopPropagation()} style={{position:"fixed",left:actionMenu.left,top:actionMenu.top,width:"min(210px, calc(100vw - 16px))",boxSizing:"border-box",maxHeight:`calc(100vh - ${actionMenu.top + 8}px)`,overflowY:"auto",zIndex:10000,background:"white",border:"1px solid #f1d9e4",borderRadius:8,padding:4,boxShadow:"0 8px 24px #0002"}}>
           <button type="button" style={style} onClick={() => view("member")}><UserRound size={17}/> Member Information</button>
           <button type="button" style={style} onClick={() => view("details")}><Eye size={17}/> View Order Details</button>
+          <button type="button" style={style} disabled={phonesLoading} onClick={() => downloadOrderPdf(order)}><Printer size={17}/> Print / Download PDF</button>
           {allowed.includes("approved") && <button type="button" style={{...style,color:"#397749"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"approved")}><CheckCircle2 size={17}/> Approve Order</button>}
           {allowed.includes("completed") && <button type="button" style={{...style,color:"#397749"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"completed")}><PackageCheck size={17}/> Complete Order</button>}
           {allowed.includes("cancelled") && <button type="button" style={{...style,color:"#b91c1c"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"cancelled")}><XCircle size={17}/> Disapprove Order</button>}

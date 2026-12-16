@@ -25,6 +25,8 @@ import Orders from "./pages/admin/Orders";
 import Sales from "./pages/admin/Sales";
 import MemberAccessGuard from "./components/MemberAccessGuard";
 import Packages from "./pages/admin/packages";
+import Activity from "./pages/admin/Activity";
+import Report from "./pages/admin/Report";
 
 // MEMBER PAGES
 import MemberDashboard from "./pages/member/MemberDashboard";
@@ -33,6 +35,7 @@ import MyOrder from "./pages/member/MyOrder";
 import InviteMember from "./pages/member/InviteMember";
 import Rewards from "./pages/member/Rewards";
 import MemberOrders from "./pages/member/Orders";
+import MemberActivity from "./pages/member/Activity";
 
 function HomeRedirect() {
   const { user, role, loading } = useAuth();
@@ -127,9 +130,17 @@ export default function App() {
                 element={<Orders />}
               />
 
+              <Route path="activity" 
+              element={<Activity />} />
+
               <Route
                 path="sales"
                 element={<Sales />}
+              />
+
+              <Route
+                path="report"
+                element={<Report />}
               />
             </Route>
           </Route>
@@ -176,6 +187,11 @@ export default function App() {
               <Route
                 path="invite-member"
                 element={<InviteMember />}
+              />
+
+              <Route
+                path="activity"
+                element={<MemberActivity />}
               />
 
               <Route

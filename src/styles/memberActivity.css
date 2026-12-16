@@ -1,0 +1,22 @@
+.ma-page { display: grid; gap: 16px; width: 100%; min-width: 0; color: #432a22; }
+.ma-page *, .ma-page *::before, .ma-page *::after { box-sizing: border-box; }
+.ma-header h1 { margin: 0 0 6px; font-size: 28px; color: #432a22; }
+.ma-header p { margin: 0; color: #79614f; font-size: 14px; }
+.ma-search { display: flex; align-items: center; gap: 10px; padding: 12px 15px; background: white; border: 1px solid #e8d3a2; border-radius: 10px; color: #a78020; }
+.ma-search svg { flex-shrink: 0; }
+.ma-search input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: #432a22; font: inherit; }
+.ma-search:focus-within { outline: 2px solid #c49a43; outline-offset: 2px; }
+.ma-list { display: grid; gap: 14px; min-width: 0; }
+.ma-card, .ma-empty { background: #fff; border: 1px solid #e8d3a2; border-radius: 16px; padding: 20px; box-shadow: 0 5px 14px #90651d17; min-width: 0; }
+.ma-card-header { display: flex; align-items: center; gap: 12px; }
+.ma-icon { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; color: #81551f; background: linear-gradient(145deg,#fff4c9,#f0d28b); }
+.ma-title { min-width: 0; overflow-wrap: anywhere; }
+.ma-title h2 { margin: 0; font-size: 19px; color: #b80961; }
+.ma-title p { margin: 5px 0 0; font-size: 12px; color: #79614f; }
+.ma-view-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; margin-left: auto; padding: 8px 12px; border: 1px solid #e8d3a2; border-radius: 8px; background: #fffaf0; color: #805322; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ma-view-btn:hover { background: #fff2d6; }
+.ma-view-btn:focus-visible { outline: 2px solid #b80961; outline-offset: 2px; }
+.ma-details { border-top: 1px solid #e8d3a2; padding-top: 14px; margin: 14px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: 14px; }
+.ma-empty { margin: 0; text-align: center; color: #79614f; }
+.ma-error { color: #a51e32; }
+@media(max-width: 650px) { .ma-page { gap: 12px; } .ma-card, .ma-empty { padding: 14px; } .ma-header h1 { font-size: 24px; } .ma-title h2 { font-size: 17px; } .ma-icon { width: 40px; height: 40px; } .ma-search input { font-size: 16px; } }
