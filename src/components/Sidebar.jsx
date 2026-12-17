@@ -87,12 +87,20 @@ async function compressProfilePhoto(file) {
   }
 }
 
-const safeProfilePhoto = (value) =>
-  typeof value === "string" &&
-  value.length <= 120000 &&
-  /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
-    ? value
-    : "";
+const safePhoto = value => typeof value === "string" && value.length <= 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+
+// Render the saved photo directly, as in MemberDashboard.
+function SidebarAvatar({ photo, initial, alt, className = "" }) {
+  return photo ? (
+    <img src={photo} alt={alt}
+      className={`${className} sidebar-member-photo`.trim()}
+      style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", objectPosition: "center" }}
+      onError={() => console.error("Sidebar: saved profile image could not be rendered.")}
+    />
+  ) : (
+    <span style={{ color: "#957322", fontWeight: 700, fontSize: "24px" }} aria-hidden="true">{initial}</span>
+  );
+}
 
 const adminLinks = [
   {
@@ -182,9 +190,8 @@ export default function Sidebar({
   onNotificationCountChange,
 }) {
   const { user, role, profile, logout } = useAuth();
-  const defaultAvatar = `${import.meta.env.BASE_URL}lynlou-logo.png`;
 
-  const [sidebarPhoto, setSidebarPhoto] = useState(null);
+  const [liveProfile, setLiveProfile] = useState(null);
   const [profileDialogUid, setProfileDialogUid] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErrorState, setPhotoErrorState] = useState(null);
@@ -200,33 +207,32 @@ export default function Sidebar({
 
   useEffect(() => {
     activeUid.current = user?.uid || null;
+    setLiveProfile(null);
 
     if (!user?.uid || (role !== "admin" && role !== "member")) return;
 
     const uid = user.uid;
+    let active = true;
     const unsubscribe = onSnapshot(
       doc(db, "users", uid),
       (snapshot) => {
-        const data = snapshot.data();
-        const photo = safeProfilePhoto(data?.profilePhoto);
-
-        setSidebarPhoto({
-          uid,
-          photo:
-            snapshot.exists() &&
-            data?.role === role &&
-            (role !== "member" || data?.blocked !== true)
-              ? photo
-              : "",
-        });
+        if (!active) return;
+        if (snapshot.exists() && snapshot.data().role === role &&
+            (role !== "member" || snapshot.data().blocked !== true)) {
+          setLiveProfile({ ...snapshot.data(), uid });
+        } else {
+          setLiveProfile(null);
+        }
       },
       (error) => {
+        if (!active) return;
         console.error("Profile photo loading error:", error);
-        setSidebarPhoto(null);
+        setLiveProfile(null);
       }
     );
 
     return () => {
+      active = false;
       if (activeUid.current === uid) activeUid.current = null;
       unsubscribe();
     };
@@ -241,10 +247,10 @@ export default function Sidebar({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [profileOpen]);
 
-  const avatarSrc =
-    sidebarPhoto?.uid === user?.uid && sidebarPhoto?.photo
-      ? sidebarPhoto.photo
-      : defaultAvatar;
+  const currentProfile = liveProfile?.uid === user?.uid &&
+    liveProfile?.role === role ? liveProfile : null;
+  const photo = safePhoto(currentProfile?.profilePhoto);
+  const initial = (currentProfile?.name?.trim() || "User").charAt(0).toUpperCase();
 
   const [notificationCounts, setNotificationCounts] = useState({
     uid: null,
@@ -468,21 +474,10 @@ export default function Sidebar({
             aria-haspopup="dialog"
           >
             <div className="profile-avatar">
-              <img
-                key={avatarSrc}
-                src={avatarSrc}
-                alt=""
-                className={`sidebar-profile-logo ${avatarSrc !== defaultAvatar ? "sidebar-member-photo" : ""}`}
-                onError={(event) => {
-                  if (event.currentTarget.getAttribute("src") !== defaultAvatar) {
-                    event.currentTarget.src = defaultAvatar;
-                    event.currentTarget.classList.remove("sidebar-member-photo");
-                  }
-                }}
-              />
+              <SidebarAvatar photo={photo} initial={initial} alt="" className="sidebar-profile-logo" />
             </div>
             <div className="profile-info">
-              <strong>{profile?.name || "User"}</strong>
+              <strong>{currentProfile?.name || profile?.name || "User"}</strong>
               <small>{user?.email}</small>
               <span className="role-badge">{role}</span>
             </div>
@@ -491,27 +486,12 @@ export default function Sidebar({
         ) : (
           <div className="sidebar-profile">
           <div className="profile-avatar">
-  <img
-    key={avatarSrc}
-    src={avatarSrc}
-    alt="Profile avatar"
-    className={`sidebar-profile-logo ${
-      avatarSrc !== defaultAvatar
-        ? "sidebar-member-photo"
-        : ""
-    }`}
-    onError={(e) => {
-      if (e.currentTarget.getAttribute("src") !== defaultAvatar) {
-        e.currentTarget.src = defaultAvatar;
-        e.currentTarget.classList.remove("sidebar-member-photo");
-      }
-    }}
-  />
+  <SidebarAvatar photo={photo} initial={initial} alt="Profile avatar" className="sidebar-profile-logo" />
 </div>
 
           <div className="profile-info">
             <strong>
-              {profile?.name || "User"}
+              {currentProfile?.name || profile?.name || "User"}
             </strong>
 
             <small>{user?.email}</small>
@@ -612,19 +592,10 @@ export default function Sidebar({
             </header>
 
             <div className="admin-profile-photo">
-              <div className="admin-profile-avatar">
-                <img
-                  src={avatarSrc}
-                  alt={`${profile?.name || "Admin"} profile`}
-                  className={avatarSrc !== defaultAvatar ? "sidebar-member-photo" : ""}
-                  onError={(event) => {
-                    if (event.currentTarget.getAttribute("src") !== defaultAvatar) {
-                      event.currentTarget.src = defaultAvatar;
-                    }
-                  }}
-                />
+              <div className="admin-profile-avatar" style={{ display: "grid", placeItems: "center" }}>
+                <SidebarAvatar photo={photo} initial={initial} alt={`${currentProfile?.name || profile?.name || "Admin"} profile`} />
               </div>
-              <strong>{profile?.name || "User"}</strong>
+              <strong>{currentProfile?.name || profile?.name || "User"}</strong>
               <span>Administrator</span>
               <input
                 ref={photoInput}
@@ -657,7 +628,7 @@ export default function Sidebar({
               </div>
               <div>
                 <Phone size={17} aria-hidden="true" />
-                <span><small>Phone number</small><strong>{profile?.phoneNumber || "Not provided"}</strong></span>
+                <span><small>Phone number</small><strong>{currentProfile?.phoneNumber || profile?.phoneNumber || "Not provided"}</strong></span>
               </div>
               <div>
                 <ShieldCheck size={17} aria-hidden="true" />
