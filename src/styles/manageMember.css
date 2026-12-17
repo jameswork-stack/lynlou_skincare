@@ -269,7 +269,7 @@
   font-weight: 600;
 }
 
-.invite-status-badge.pending {
+.member-role-badge.pending {
   background: #b80961;
   color: #fff;
   border-color: #b80961;

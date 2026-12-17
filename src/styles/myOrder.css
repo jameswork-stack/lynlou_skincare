@@ -67,8 +67,8 @@
 }
 
 .my-order-summary-icon.pending {
-  background: #fff3d6;
-  color: #a78020;
+  background: #b80961;
+  color: #fff;
 }
 
 .my-order-summary-icon.approved {
@@ -280,9 +280,9 @@
 }
 
 .my-order-status.pending {
-  background: #fff3d6;
-  color: #95701d;
-  border: 1px solid #efdfa6;
+  background: #b80961;
+  color: #fff;
+  border: 1px solid #b80961;
 }
 
 .my-order-status.approved {

@@ -259,7 +259,7 @@ export default function InviteMember() {
           <thead><tr><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Package</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
           <tbody>{loading || listError || !pendingRequests.length ? <tr><td colSpan={7} className="member-empty">{loading ? "Loading requests..." : listError || "No invite requests yet."}</td></tr> : pendingRequests.map(r => <tr key={r.id}>
             <td>{r.fullName}</td><td>{r.email}</td><td>{r.phoneNumber}</td><td>{r.packageName ? `${r.packageName} — ${money(r.packagePrice)}` : "—"}</td><td>{r.createdAt?.toDate?.().toLocaleDateString("en-PH") || "—"}</td>
-            <td><span className="member-role-badge">{r.status === "disapproved" ? "Disapproved" : r.status === "approved" ? "Approved" : r.status === "draft" ? "Not submitted" : "Pending"}</span></td>
+            <td><span className={`member-role-badge ${r.status === "pending" ? "pending" : ""}`}>{r.status === "disapproved" ? "Disapproved" : r.status === "approved" ? "Approved" : r.status === "draft" ? "Not submitted" : "Pending"}</span></td>
             <td>{canChange(r) ? <button type="button" aria-label={`Actions for ${r.fullName}`} aria-expanded={menu?.id === r.id} disabled={saving} onClick={e => toggleMenu(e, r)} style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit", padding: 8 }}><MoreVertical size={20}/></button> : r.status === "disapproved" ? "—" : "Contact admin (old request)"}</td>
           </tr>)}</tbody>
         </table></div>}
