@@ -8,6 +8,12 @@ import "../../styles/adminDashboard.css";
 const RANKS = ["No Rank", "Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
 const DISPLAY_RANKS = RANKS.filter(rank => rank !== "No Rank");
 const memberRank = member => member.rank ?? "No Rank";
+const safeMemberPhoto = value =>
+  typeof value === "string" &&
+  value.length <= 120000 &&
+  /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+    ? value
+    : "";
 const packageCents = invite => {
   const price = invite.packagePrice;
   return typeof price === "number" && price >= 0 && Number.isSafeInteger(Math.round(price * 100)) ? Math.round(price * 100) : null;
@@ -150,7 +156,7 @@ export default function AdminDashboard() {
         </div></div>
         <details className="ad-daily-details"><summary>View daily sales values</summary><div className="ad-daily-values">{report.days.map(d=><div key={d.key}><span>{shortDay(d.key)}</span><strong>{money(d.cents)}</strong></div>)}</div></details>
       </section>
-      <section className="ad-card"><div className="ad-section-header"><div><h2><Trophy size={21}/> Top Highest Downlines Sales</h2><p>Ranked by all-time personal completed sales.</p></div><select aria-label="Leaderboard limit" value={limit} onChange={e=>setLimit(e.target.value)}><option value="5">Top 5</option><option value="10">Top 10</option><option value="all">All selling members</option></select></div><div className="ad-leader-list">{leaders.length ? leaders.map((m,i)=><article className="ad-leader-row" key={m.id}><span className="ad-leader-avatar" aria-hidden="true">{(m.name || "M").charAt(0).toUpperCase()}</span><div className="ad-leader-info"><strong>{i+1}. {m.name || "Unnamed member"}</strong><span className="ad-rank-badge">{m.rank}</span><small>{m.blocked ? "Blocked" : "Active"} · {m.orders} completed orders{m.teamName ? ` · Team ${m.teamName}` : ""}</small></div><div className="ad-leader-sales"><strong>{money(m.cents)}</strong><small>Personal sales</small></div></article>) : <p>No members with completed sales yet.</p>}</div><p className="ad-note">Showing {leaders.length} of {report.leaderboard.length} members with positive completed sales.</p></section>
+      <section className="ad-card"><div className="ad-section-header"><div><h2><Trophy size={21}/> Top Highest Downlines Sales</h2><p>Ranked by all-time personal completed sales.</p></div><select aria-label="Leaderboard limit" value={limit} onChange={e=>setLimit(e.target.value)}><option value="5">Top 5</option><option value="10">Top 10</option><option value="all">All selling members</option></select></div><div className="ad-leader-list">{leaders.length ? leaders.map((m,i)=>{const photo=safeMemberPhoto(m.profilePhoto);return <article className="ad-leader-row" key={m.id}><span className="ad-leader-avatar" aria-hidden="true">{(m.name || "M").charAt(0).toUpperCase()}{photo && <img src={photo} alt="" onError={e=>{e.currentTarget.style.display="none";}}/>}</span><div className="ad-leader-info"><strong>{i+1}. {m.name || "Unnamed member"}</strong><span className="ad-rank-badge">{m.rank}</span><small>{m.blocked ? "Blocked" : "Active"} · {m.orders} completed orders{m.teamName ? ` · Team ${m.teamName}` : ""}</small></div><div className="ad-leader-sales"><strong>{money(m.cents)}</strong><small>Personal sales</small></div></article>;}) : <p>No members with completed sales yet.</p>}</div><p className="ad-note">Showing {leaders.length} of {report.leaderboard.length} members with positive completed sales.</p></section>
       {selection && <RecordsDialog key={selection} selection={selection} members={report.members} packages={report.packages} onClose={()=>setSelection(null)}/>}
     </>}
   </div>;
