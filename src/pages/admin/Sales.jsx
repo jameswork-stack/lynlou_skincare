@@ -57,8 +57,26 @@ export default function Sales() {
       const row = totals.get(id);
       row.orders.push(order); row.cents += cents ?? 0; row.orderCents += cents ?? 0; row.invalid += cents === null ? 1 : 0;
     }
-    // Use the immutable invitation price, never the current catalog price.
-    const packages = invites.filter(r => r.status === "approved" && (r.packageId || r.packageName || r.packagePrice != null));
+    // Use historical registration snapshots, never the current catalog price.
+    const invitedPackages = invites.filter(r => r.status === "approved" && (r.packageId || r.packageName || r.packagePrice != null))
+      .map(r => ({ ...r, source: "Approved invitation" }));
+    const invitedMemberIds = new Set(invitedPackages.map(r => r.memberUid).filter(Boolean));
+    const directPackages = members.filter(m =>
+      typeof m.packageId === "string" && m.packageId.trim() &&
+      !m.inviteRequestId && !m.inviterId && !invitedMemberIds.has(m.id)
+    ).map(m => ({
+      id: `direct-package-${m.id}`,
+      memberUid: m.id,
+      fullName: m.name,
+      email: m.email,
+      packageId: m.packageId,
+      packageName: m.packageName,
+      packagePrice: m.packagePrice,
+      approvedAt: m.createdAt,
+      memberNumber: m.memberNumber,
+      source: "Direct admin registration",
+    }));
+    const packages = [...invitedPackages, ...directPackages];
     for (const invite of packages) {
       const cents = packageCents(invite);
       if (cents === null) invalidPackages++;
@@ -87,12 +105,12 @@ export default function Sales() {
   const sortedOrders = [...report.orders].sort((a,b) => (b.completedAt?.seconds || 0) - (a.completedAt?.seconds || 0));
   if (role !== "admin") return null;
   const orderTable = orders => <div className="sales-scroll"><table className="sales-table"><thead><tr><th>Order ID</th><th>Member</th><th>Completed</th><th>Items</th><th>Sales</th></tr></thead><tbody>{orders.length ? [...orders].sort((a,b)=>(b.completedAt?.seconds||0)-(a.completedAt?.seconds||0)).map(o => <tr key={o.id}><td>#{o.id.slice(0,8).toUpperCase()}</td><td>{o.memberName || "—"}</td><td>{dateLabel(o.completedAt)}</td><td>{o.totalQuantity ?? "—"}</td><td>{orderCents(o) === null ? "Invalid total" : money(orderCents(o))}</td></tr>) : <tr><td colSpan={5}>No completed orders.</td></tr>}</tbody></table></div>;
-  const packageTable = packages => <div className="sales-scroll"><table className="sales-table"><thead><tr><th>Request ID</th><th>Member</th><th>Package</th><th>Approved</th><th>Sales</th></tr></thead><tbody>{packages.length ? [...packages].sort((a,b)=>(b.approvedAt?.seconds||0)-(a.approvedAt?.seconds||0)).map(r => <tr key={r.id}><td>#{r.id.slice(0,8).toUpperCase()}</td><td>{r.fullName || "—"}</td><td>{r.packageName || "—"}</td><td>{dateLabel(r.approvedAt)}</td><td>{packageCents(r) === null ? "Invalid price" : money(packageCents(r))}</td></tr>) : <tr><td colSpan={5}>No approved package sales.</td></tr>}</tbody></table></div>;
+  const packageTable = packages => <div className="sales-scroll"><table className="sales-table"><thead><tr><th>Record ID</th><th>Member</th><th>Package</th><th>Registration Type</th><th>Date Availed</th><th>Sales</th></tr></thead><tbody>{packages.length ? [...packages].sort((a,b)=>(b.approvedAt?.seconds||0)-(a.approvedAt?.seconds||0)).map(r => <tr key={r.id}><td>{r.source === "Direct admin registration" ? (r.memberNumber ? `Member #${r.memberNumber}` : r.memberUid) : `#${r.id}`}</td><td>{r.fullName || "—"}</td><td>{r.packageName || "—"}</td><td>{r.source}</td><td>{dateLabel(r.approvedAt)}</td><td>{packageCents(r) === null ? "Invalid price" : money(packageCents(r))}</td></tr>) : <tr><td colSpan={6}>No package sales.</td></tr>}</tbody></table></div>;
   return <div className="sales-page">
-    <header><h1 className="page-title">Sales</h1><p>Monitor completed orders, approved registration packages, individual sales and team sales.</p></header>
+    <header><h1 className="page-title">Sales</h1><p>Monitor completed orders, registration packages, individual sales and team sales.</p></header>
     {error ? <div className="sales-error" role="alert">{error}</div> : loading ? <p>Loading sales...</p> : <>
       {report.invalid > 0 && <div className="sales-error" role="alert">{report.invalid} completed order(s) have invalid totals and are excluded from monetary totals. Review these orders.</div>}
-      {report.invalidPackages > 0 && <div className="sales-error" role="alert">{report.invalidPackages} approved package(s) have missing or invalid prices and are excluded from monetary totals.</div>}
+      {report.invalidPackages > 0 && <div className="sales-error" role="alert">{report.invalidPackages} registration package(s) have missing or invalid prices and are excluded from monetary totals.</div>}
       <div className="sales-summary" style={{gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 220px), 1fr))"}}>
         {[
           {key:"members", title:"Total Sales", cents:report.gross, icon:Wallet, hint:"View member sales"},
@@ -109,15 +127,15 @@ export default function Sales() {
       </div>
       {activeView === "members" && (
       <section className="sales-card">
-        <div className="sales-header"><div><h2>{filter === "all" ? "Member Sales" : "Team Sales"}</h2><p>{filter === "all" ? "Completed orders and approved package sales for each member." : "Leader's own sales plus direct registered team members' sales."}</p></div><div className="sales-controls"><select aria-label="Sales filter" value={filter} onChange={e=>{setFilter(e.target.value);setExpanded(null);}}><option value="all">All Members ({report.individual.length})</option><option value="teams">Team Leaders ({report.teams.length})</option></select><label className="sales-search"><Search size={18}/><input aria-label="Search members or teams" placeholder="Search members or teams..." value={search} onChange={e=>setSearch(e.target.value)}/></label></div></div>
+        <div className="sales-header"><div><h2>{filter === "all" ? "Member Sales" : "Team Sales"}</h2><p>{filter === "all" ? "Completed orders and registration package sales for each member." : "Leader's own sales plus direct registered team members' sales."}</p></div><div className="sales-controls"><select aria-label="Sales filter" value={filter} onChange={e=>{setFilter(e.target.value);setExpanded(null);}}><option value="all">All Members ({report.individual.length})</option><option value="teams">Team Leaders ({report.teams.length})</option></select><label className="sales-search"><Search size={18}/><input aria-label="Search members or teams" placeholder="Search members or teams..." value={search} onChange={e=>setSearch(e.target.value)}/></label></div></div>
         <div className="sales-scroll"><table className="sales-table"><thead><tr><th>{filter === "all" ? "Member" : "Team Leader"}</th><th>Rank</th>{filter === "teams" ? <><th>Team Members</th><th>Personal Sales</th><th>Team Members' Sales</th></> : <th>Team Name</th>}<th>Completed Orders</th><th>Package Sales</th><th>Total Sales</th><th>Details</th></tr></thead><tbody>
           {rows.length ? rows.map(m => <tr key={m.id}><td><strong>{m.name || "Unknown member"}</strong><small>{m.historical ? "Historical / deleted profile" : m.email}</small></td><td>{m.historical ? "—" : rank(m)}</td>{filter === "teams" ? <><td>{m.children.length}</td><td>{money(m.own.cents)}</td><td>{money(m.teamCents)}</td></> : <td>{m.teamName || "—"}</td>}<td>{m.orders.length}</td><td>{money(m.packageCents)}</td><td className="sales-money">{money(m.cents)}</td><td><button type="button" className="sales-btn" aria-expanded={expanded === m.id} onClick={()=>setExpanded(prev=>prev===m.id?null:m.id)}>{expanded===m.id?<ChevronUp size={16}/>:<ChevronDown size={16}/>} {expanded===m.id?"Hide":"View"}</button></td></tr>) : <tr><td colSpan={filter === "teams" ? 9 : 7}>No matching members.</td></tr>}
         </tbody></table></div>
-        <p className="sales-note">Showing {rows.length} {filter === "all" ? "member records" : "teams"}. Team totals can overlap; the Total Sales card counts each completed order and approved package only once.</p>
+        <p className="sales-note">Showing {rows.length} {filter === "all" ? "member records" : "teams"}. Team totals can overlap; the Total Sales card counts each completed order and registration package only once.</p>
         {rows.filter(m=>m.id===expanded).map(m=><div className="sales-details" key={m.id}><h3>{filter === "teams" ? `Team ${m.name}` : `${m.name || "Unknown member"} — Sales Details`}</h3>{filter === "teams" && <div className="sales-scroll"><table className="sales-table"><thead><tr><th>Member</th><th>Rank</th><th>Completed Orders</th><th>Personal Sales</th></tr></thead><tbody>{[{...m,...m.own,name:`${m.name} (Leader)`},...m.children].map(c=><tr key={c.id}><td>{c.name}</td><td>{rank(c)}</td><td>{c.orders.length}</td><td>{money(c.cents)}</td></tr>)}</tbody></table></div>}<h3>Completed Orders</h3>{orderTable(m.orders)}<h3>Approved Package Sales</h3>{packageTable(m.packages)}</div>)}
       </section>
       )}
-      {activeView === "packages" && <section className="sales-card"><h2>Approved Member Package Sales</h2><p>Registration packages recorded at invitation approval. {report.packages.length} approved package record(s).</p>{packageTable(report.packages)}</section>}
+      {activeView === "packages" && <section className="sales-card"><h2>Approved Member Package Sales</h2><p>Registration packages from direct admin registration and approved invitations. {report.packages.length} package record(s).</p>{packageTable(report.packages)}</section>}
       {activeView === "orders" && <section className="sales-card"><h2>All Completed Orders</h2><p>All-time completed transactions, including historical member accounts.</p>{orderTable(sortedOrders)}</section>}
     </>}
   </div>;
