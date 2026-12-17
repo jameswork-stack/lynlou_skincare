@@ -37,6 +37,7 @@
   align-items: center;
   gap: 15px;
   padding: 22px 18px;
+  width: 100%;
 
   background: linear-gradient(
     135deg,
@@ -47,6 +48,26 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   box-shadow: var(--shadow);
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.my-order-summary-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+}
+
+.my-order-summary-card.selected {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.12);
+}
+
+.my-order-summary-card:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
 }
 
 .my-order-summary-icon {

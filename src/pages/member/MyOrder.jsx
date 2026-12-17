@@ -132,7 +132,7 @@ export default function MyOrder() {
       title: "Total Orders",
       value: totalOrders,
       icon: ShoppingBag,
-      type: "total",
+      type: "all",
     },
     {
       title: "Pending",
@@ -233,9 +233,14 @@ export default function MyOrder() {
           const Icon = card.icon;
 
           return (
-            <div
-              className="my-order-summary-card"
+            <button
+              type="button"
+              className={`my-order-summary-card ${
+                statusFilter === card.type ? "selected" : ""
+              }`}
               key={card.title}
+              onClick={() => setStatusFilter(card.type)}
+              aria-pressed={statusFilter === card.type}
             >
               <div
                 className={`my-order-summary-icon ${card.type}`}
@@ -250,7 +255,7 @@ export default function MyOrder() {
                   {loading ? "—" : card.value}
                 </h2>
               </div>
-            </div>
+            </button>
           );
         })}
 
