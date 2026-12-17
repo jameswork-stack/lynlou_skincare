@@ -18,6 +18,25 @@ function day(value) {
   const p = Object.fromEntries(formatter.formatToParts(d).map(x=>[x.type,x.value]));
   return `${p.year}-${p.month}-${p.day}`;
 }
+const peso = new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'});
+const money = value => typeof value==='number' && Number.isFinite(value) && value>=0 ? peso.format(value) : '—';
+const orderAmount = order => money(Number.isSafeInteger(order.totalCents)&&order.totalCents>=0 ? order.totalCents/100 : order.totalPrice);
+const orderStatus = status => ({pending:'Pending',approved:'Approved',completed:'Completed',cancelled:'Disapproved',rejected:'Rejected'}[status]||status||'Unknown');
+function RecordList({type,rows}) {
+  const packages=type==='packages';
+  return <div style={{marginTop:16}}>
+    <h2>{packages?'Availed Package Records':'All Order Records'}</h2>
+    <p>{rows.length} matching record(s)</p>
+    <div className="lr-table-wrap"><table>
+      <thead>{packages?<tr><th>No.</th><th>Member Name</th><th>Package</th><th>Package Price</th><th>Registered Through</th><th>Upline</th><th>Date Availed</th></tr>:<tr><th>No.</th><th>Order ID</th><th>Member Name</th><th>Products</th><th>Total Quantity</th><th>Total Price</th><th>Status</th><th>Date Ordered</th></tr>}</thead>
+      <tbody>{rows.length?rows.map((r,i)=>packages?<tr key={r.id}>
+        <td>{i+1}</td><td>{r.fullName||'—'}{r.email&&<small style={{display:'block',marginTop:4}}>{r.email}</small>}</td><td>{r.packageName||r.packageId||'—'}</td><td>{money(r.packagePrice)}</td><td>{r.source}</td><td>{r.inviterName}</td><td>{r.date}</td>
+      </tr>:<tr key={r.id}>
+        <td>{i+1}</td><td>{r.id}</td><td>{r.memberName||'—'}</td><td>{Array.isArray(r.items)&&r.items.length?r.items.map((item,index)=><div key={index} style={{marginBottom:4}}>{item?.productName||item?.productId||'Unknown product'} × {item?.quantity??'—'}</div>):'—'}</td><td>{r.totalQuantity??'—'}</td><td>{orderAmount(r)}</td><td>{orderStatus(r.status)}</td><td>{r.date}</td>
+      </tr>):<tr><td colSpan={packages?7:8}>No matching records.</td></tr>}</tbody>
+    </table></div>
+  </div>;
+}
 export default function Report() {
   const {user,role} = useAuth();
   const uid = user?.uid;
@@ -74,12 +93,14 @@ export default function Report() {
     } else {
       const invitationPackages=invites.filter(r=>r.status==='approved'&&typeof r.packageId==='string'&&r.packageId.trim());
       const invitationMemberIds=new Set(invitationPackages.map(r=>r.memberUid).filter(id=>typeof id==='string'&&id));
+      const memberById=new Map(members.map(m=>[m.id,m]));
       const directPackages=members.filter(m=>typeof m.packageId==='string'&&m.packageId.trim()&&!m.inviteRequestId&&!invitationMemberIds.has(m.id))
-        .map(m=>({id:`direct-package-${m.id}`,packageId:m.packageId,approvedAt:m.createdAt}));
-      const records=type==='packages'?[...invitationPackages,...directPackages]:data?.orders||[];
-      for(const r of records){const d=day(type==='packages'?r.approvedAt:r.createdAt);if(!d)missing++;else if(inside(d))count++;}
+        .map(m=>({id:`direct-package-${m.id}`,packageId:m.packageId,packageName:m.packageName,packagePrice:m.packagePrice,fullName:m.name,email:m.email,approvedAt:m.createdAt,source:'Direct registration',inviterName:'Admin'}));
+      const records=type==='packages'?[...invitationPackages.map(r=>({...r,id:`invite-${r.id}`,source:'Approved invitation',inviterName:memberById.get(r.inviterId)?.name||r.teamName||'—'})),...directPackages]:data?.orders||[];
+      rows=records.map(r=>({...r,date:day(type==='packages'?r.approvedAt:r.createdAt)})).filter(r=>{if(!r.date)missing++;return inside(r.date);});
+      count=rows.length;
     }
-    rows.sort((a,b)=>b.date.localeCompare(a.date)||String(a.name||'').localeCompare(String(b.name||''))||a.id.localeCompare(b.id));
+    rows.sort((a,b)=>b.date.localeCompare(a.date)||String(a.name||a.fullName||a.memberName||'').localeCompare(String(b.name||b.fullName||b.memberName||''))||a.id.localeCompare(b.id));
     return {rows,count,missing};
   },[data,type,from,to]);
   if(role!=='admin'||!uid)return null;
@@ -96,7 +117,7 @@ export default function Report() {
       <h2>{selected.label}</h2>
       {invalidRange?<p role="alert">From Date must not be later than To Date.</p>:error?<p role="alert">{error}</p>:loading?<p>Loading report...</p>:<>
         {report.missing>0&&<p className="lr-note">{report.missing} record(s) excluded because the relevant date is missing or uncertain.</p>}
-        {type==='uplines'||type==='members'?<><p>{report.rows.length} record(s)</p><div className="lr-table-wrap"><table><thead><tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Rank</th>{type==='uplines'&&<th>Direct Members</th>}<th>{type==='uplines'?'Date Became Leader':'Date Registered'}</th></tr></thead><tbody>{report.rows.length?report.rows.map((m,i)=><tr key={m.id}><td>{i+1}</td><td>{m.name||'—'}</td><td>{m.email||'—'}</td><td>{m.phoneNumber||'—'}</td><td>{m.rank||'No Rank'}</td>{type==='uplines'&&<td>{m.teamCount}</td>}<td>{m.date}</td></tr>):<tr><td colSpan={type==='uplines'?7:6}>No matching records.</td></tr>}</tbody></table></div></>:<div className="lr-count"><Icon size={36}/><p>{selected.label}</p><strong>{report.count.toLocaleString('en-PH')}</strong></div>}
+        {type==='uplines'||type==='members'?<><p>{report.rows.length} record(s)</p><div className="lr-table-wrap"><table><thead><tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Rank</th>{type==='uplines'&&<th>Direct Members</th>}<th>{type==='uplines'?'Date Became Leader':'Date Registered'}</th></tr></thead><tbody>{report.rows.length?report.rows.map((m,i)=><tr key={m.id}><td>{i+1}</td><td>{m.name||'—'}</td><td>{m.email||'—'}</td><td>{m.phoneNumber||'—'}</td><td>{m.rank||'No Rank'}</td>{type==='uplines'&&<td>{m.teamCount}</td>}<td>{m.date}</td></tr>):<tr><td colSpan={type==='uplines'?7:6}>No matching records.</td></tr>}</tbody></table></div></>:<><div className="lr-count"><Icon size={36}/><p>{selected.label}</p><strong>{report.count.toLocaleString('en-PH')}</strong></div><RecordList type={type} rows={report.rows}/></>}
       </>}
     </section>
   </main>;
