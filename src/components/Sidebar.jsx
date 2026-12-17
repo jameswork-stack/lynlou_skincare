@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   collection,
@@ -6,6 +7,8 @@ import {
   query,
   where,
   doc,
+  updateDoc,
+  serverTimestamp,
 } from "firebase/firestore";
 
 import {
@@ -20,7 +23,11 @@ import {
   LogOut,
   X,
   Flower2,
-  FileBarChart
+  FileBarChart,
+  Camera,
+  Mail,
+  Phone,
+  ShieldCheck,
 } from "lucide-react";
 
 
@@ -33,6 +40,59 @@ import {
 } from "../utils/activityReadState";
 
 import "../styles/sidebar.css";
+
+async function compressProfilePhoto(file) {
+  if (!/^image\/(jpeg|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.type) || file.size > 20 * 1024 * 1024) {
+    throw new Error("Choose a supported image up to 20 MB.");
+  }
+
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const context = canvas.getContext("2d");
+    if (!context || !image.naturalWidth || !image.naturalHeight) {
+      throw new Error("Cannot decode this photo.");
+    }
+
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, 256, 256);
+    context.drawImage(
+      image,
+      (image.naturalWidth - side) / 2,
+      (image.naturalHeight - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      256,
+      256
+    );
+
+    for (const quality of [0.85, 0.7, 0.5, 0.3]) {
+      const result = canvas.toDataURL("image/jpeg", quality);
+      if (result.startsWith("data:image/jpeg;base64,") && result.length <= 120000) {
+        return result;
+      }
+    }
+
+    throw new Error("Photo is too large after compression. Try another photo.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const safeProfilePhoto = (value) =>
+  typeof value === "string" &&
+  value.length <= 120000 &&
+  /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+    ? value
+    : "";
 
 const adminLinks = [
   {
@@ -124,48 +184,67 @@ export default function Sidebar({
   const { user, role, profile, logout } = useAuth();
   const defaultAvatar = `${import.meta.env.BASE_URL}lynlou-logo.png`;
 
-const [memberPhoto, setMemberPhoto] = useState(null);
+  const [sidebarPhoto, setSidebarPhoto] = useState(null);
+  const [profileDialogUid, setProfileDialogUid] = useState(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoErrorState, setPhotoErrorState] = useState(null);
+  const [photoNoticeState, setPhotoNoticeState] = useState(null);
+  const photoInput = useRef(null);
+  const activeUid = useRef(null);
+  const photoLock = useRef(false);
+  const profileOpen = role === "admin" && profileDialogUid === user?.uid;
+  const photoError =
+    photoErrorState?.uid === user?.uid ? photoErrorState.message : "";
+  const photoNotice =
+    photoNoticeState?.uid === user?.uid ? photoNoticeState.message : "";
 
-useEffect(() => {
-  setMemberPhoto(null);
+  useEffect(() => {
+    activeUid.current = user?.uid || null;
 
-  if (!user?.uid || role !== "member") return;
+    if (!user?.uid || (role !== "admin" && role !== "member")) return;
 
-  const uid = user.uid;
+    const uid = user.uid;
+    const unsubscribe = onSnapshot(
+      doc(db, "users", uid),
+      (snapshot) => {
+        const data = snapshot.data();
+        const photo = safeProfilePhoto(data?.profilePhoto);
 
-  const unsubscribe = onSnapshot(
-    doc(db, "users", uid),
-    (snapshot) => {
-      const data = snapshot.data();
-      const photo = data?.profilePhoto;
+        setSidebarPhoto({
+          uid,
+          photo:
+            snapshot.exists() &&
+            data?.role === role &&
+            (role !== "member" || data?.blocked !== true)
+              ? photo
+              : "",
+        });
+      },
+      (error) => {
+        console.error("Profile photo loading error:", error);
+        setSidebarPhoto(null);
+      }
+    );
 
-      setMemberPhoto({
-        uid,
-        photo:
-          snapshot.exists() &&
-          data?.role === "member" &&
-          data?.blocked !== true &&
-          typeof photo === "string" &&
-          photo.startsWith("data:image/jpeg;base64,")
-            ? photo
-            : "",
-      });
-    },
-    (error) => {
-      console.error("Profile photo loading error:", error);
-      setMemberPhoto(null);
-    }
-  );
+    return () => {
+      if (activeUid.current === uid) activeUid.current = null;
+      unsubscribe();
+    };
+  }, [user?.uid, role]);
 
-  return () => unsubscribe();
-}, [user?.uid, role]);
+  useEffect(() => {
+    if (!profileOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !photoLock.current) setProfileDialogUid(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [profileOpen]);
 
-const avatarSrc =
-  role === "member" &&
-  memberPhoto?.uid === user?.uid &&
-  memberPhoto?.photo
-    ? memberPhoto.photo
-    : defaultAvatar;
+  const avatarSrc =
+    sidebarPhoto?.uid === user?.uid && sidebarPhoto?.photo
+      ? sidebarPhoto.photo
+      : defaultAvatar;
 
   const [notificationCounts, setNotificationCounts] = useState({
     uid: null,
@@ -304,6 +383,49 @@ const avatarSrc =
     }
   };
 
+  const uploadProfilePhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || role !== "admin" || !user?.uid || photoLock.current) return;
+
+    const uid = user.uid;
+    photoLock.current = true;
+    setPhotoBusy(true);
+    setPhotoErrorState(null);
+    setPhotoNoticeState(null);
+
+    try {
+      const profilePhoto = await compressProfilePhoto(file);
+      if (activeUid.current !== uid) return;
+
+      await updateDoc(doc(db, "users", uid), {
+        profilePhoto,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (activeUid.current === uid) {
+        setPhotoNoticeState({ uid, message: "Profile picture saved." });
+      }
+    } catch (error) {
+      console.error("Profile photo update error:", error);
+      if (activeUid.current === uid) {
+        setPhotoErrorState({
+          uid,
+          message: error.code === "permission-denied"
+            ? "Permission denied. Check the Firestore profile photo update rule."
+            : error.message || "Unable to save the profile picture.",
+        });
+      }
+    } finally {
+      photoLock.current = false;
+      setPhotoBusy(false);
+    }
+  };
+
+  const formattedCreatedAt = profile?.createdAt?.toDate
+    ? profile.createdAt.toDate().toLocaleDateString()
+    : "";
+
   return (
     <>
       {isOpen && (
@@ -334,7 +456,40 @@ const avatarSrc =
   </button>
 </div>
 
-        <div className="sidebar-profile">
+        {role === "admin" ? (
+          <button
+            type="button"
+            className="sidebar-profile sidebar-profile-button"
+            onClick={() => {
+              setPhotoErrorState(null);
+              setPhotoNoticeState(null);
+              setProfileDialogUid(user?.uid);
+            }}
+            aria-haspopup="dialog"
+          >
+            <div className="profile-avatar">
+              <img
+                key={avatarSrc}
+                src={avatarSrc}
+                alt=""
+                className={`sidebar-profile-logo ${avatarSrc !== defaultAvatar ? "sidebar-member-photo" : ""}`}
+                onError={(event) => {
+                  if (event.currentTarget.getAttribute("src") !== defaultAvatar) {
+                    event.currentTarget.src = defaultAvatar;
+                    event.currentTarget.classList.remove("sidebar-member-photo");
+                  }
+                }}
+              />
+            </div>
+            <div className="profile-info">
+              <strong>{profile?.name || "User"}</strong>
+              <small>{user?.email}</small>
+              <span className="role-badge">{role}</span>
+            </div>
+            <span className="profile-open-hint">View profile</span>
+          </button>
+        ) : (
+          <div className="sidebar-profile">
           <div className="profile-avatar">
   <img
     key={avatarSrc}
@@ -365,7 +520,8 @@ const avatarSrc =
               {role}
             </span>
           </div>
-        </div>
+          </div>
+        )}
 
         <div className="sidebar-label">
           MAIN MENU
@@ -425,6 +581,99 @@ const avatarSrc =
           </button>
         </div>
       </aside>
+      {profileOpen && role === "admin" && createPortal(
+        <div
+          className="admin-profile-overlay"
+          onClick={() => {
+            if (!photoBusy) setProfileDialogUid(null);
+          }}
+        >
+          <section
+            className="admin-profile-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-profile-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="admin-profile-header">
+              <div>
+                <span>ACCOUNT</span>
+                <h2 id="admin-profile-title">My Profile</h2>
+              </div>
+              <button
+                type="button"
+                className="admin-profile-close"
+                onClick={() => setProfileDialogUid(null)}
+                aria-label="Close profile"
+                disabled={photoBusy}
+              >
+                <X size={21} />
+              </button>
+            </header>
+
+            <div className="admin-profile-photo">
+              <div className="admin-profile-avatar">
+                <img
+                  src={avatarSrc}
+                  alt={`${profile?.name || "Admin"} profile`}
+                  className={avatarSrc !== defaultAvatar ? "sidebar-member-photo" : ""}
+                  onError={(event) => {
+                    if (event.currentTarget.getAttribute("src") !== defaultAvatar) {
+                      event.currentTarget.src = defaultAvatar;
+                    }
+                  }}
+                />
+              </div>
+              <strong>{profile?.name || "User"}</strong>
+              <span>Administrator</span>
+              <input
+                ref={photoInput}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,image/heic,image/heif"
+                onChange={uploadProfilePhoto}
+                hidden
+              />
+              <button
+                type="button"
+                className="admin-profile-upload"
+                onClick={() => photoInput.current?.click()}
+                disabled={photoBusy}
+              >
+                <Camera size={16} />
+                {photoBusy ? "Compressing and saving..." : "Upload profile picture"}
+              </button>
+              <small className="admin-profile-photo-hint">
+                Images are cropped and compressed before saving.
+              </small>
+            </div>
+
+            {photoError && <p className="admin-profile-message error" role="alert">{photoError}</p>}
+            {photoNotice && <p className="admin-profile-message success" role="status">{photoNotice}</p>}
+
+            <div className="admin-profile-details">
+              <div>
+                <Mail size={17} aria-hidden="true" />
+                <span><small>Email</small><strong>{user?.email || "Not provided"}</strong></span>
+              </div>
+              <div>
+                <Phone size={17} aria-hidden="true" />
+                <span><small>Phone number</small><strong>{profile?.phoneNumber || "Not provided"}</strong></span>
+              </div>
+              <div>
+                <ShieldCheck size={17} aria-hidden="true" />
+                <span><small>Account type</small><strong>Administrator</strong></span>
+              </div>
+              {formattedCreatedAt && (
+                <div>
+                  <Flower2 size={17} aria-hidden="true" />
+                  <span><small>Member since</small><strong>{formattedCreatedAt}</strong></span>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>,
+        document.body
+      )}
     </>
   );
 }
