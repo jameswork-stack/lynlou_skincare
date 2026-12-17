@@ -89,6 +89,7 @@ export default function MemberDashboard() {
   };
   const [profileError, setProfileError] = useState("");
   const [profileNotice, setProfileNotice] = useState("");
+  const [salesView, setSalesView] = useState(null);
   const lock = useRef(false);
   const fileInput = useRef(null);
   const activeUid = useRef(null);
@@ -98,7 +99,7 @@ export default function MemberDashboard() {
   useEffect(() => {
     activeUid.current = role === "member" ? user?.uid || null : null;
     resetPasswordForm();
-    setEditing(false); setProfileError(""); setProfileNotice("");
+    setEditing(false); setProfileError(""); setProfileNotice(""); setSalesView(null);
     return () => { activeUid.current = null; };
   }, [user?.uid, role]);
   const openEditor = () => {
@@ -114,6 +115,12 @@ export default function MemberDashboard() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [editing]);
+  useEffect(() => {
+    if (!salesView) return;
+    const key = e => { if (e.key === "Escape") setSalesView(null); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [salesView]);
   const uploadPhoto = async e => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -183,18 +190,28 @@ export default function MemberDashboard() {
 
   const [products, setProducts] = useState([]);
   const [completedOrders, setCompletedOrders] = useState([]);
-  const [ordersOwner, setOrdersOwner] = useState(null);
   const [groupData, setGroupData] = useState(null);
+  const [teamPackageData, setTeamPackageData] = useState(null);
+  const currentGroup = groupData?.uid === user?.uid ? groupData : null;
+  const directMemberIds = Array.from(new Set((currentGroup?.invites || [])
+    .filter(invite => invite.status === "approved" &&
+      invite.inviterId === user?.uid &&
+      typeof invite.memberUid === "string" &&
+      invite.memberUid &&
+      invite.memberUid !== user?.uid)
+    .map(invite => invite.memberUid))).sort();
+  const directMemberIdsKey = JSON.stringify(directMemberIds);
+  const directInvitesReady = !!currentGroup && Array.isArray(currentGroup.invites);
 
-  // Read only invitations and orders assigned to this team leader.
+  // Read only invitations created by this team leader.
   useEffect(() => {
     setGroupData(null);
+    setTeamPackageData(null);
     if (!user?.uid || role !== "member") return;
     const uid = user.uid;
     let active = true;
     const sources = {
       invites: query(collection(db, "memberInvites"), where("inviterId", "==", uid)),
-      orders: query(collection(db, "orders"), where("leaderId", "==", uid)),
     };
     const stops = Object.entries(sources).map(([key, source]) => onSnapshot(source, snapshot => {
       if (!active) return;
@@ -214,6 +231,61 @@ export default function MemberDashboard() {
     }));
     return () => { active = false; stops.forEach(stop => stop()); };
   }, [user?.uid, role]);
+
+  useEffect(() => {
+    const uid = user?.uid;
+      const memberIds = JSON.parse(directMemberIdsKey);
+    if (!uid || role !== "member" || !directInvitesReady) return;
+      if (!memberIds.length) return;
+
+    let active = true;
+    // One inviter per query keeps relationship checks within rules access limits.
+    const chunks = memberIds.map(memberId => [memberId]);
+    setTeamPackageData({ uid, memberIdsKey: directMemberIdsKey, invites: [], loading: true, error: "" });
+    const chunkInvites = new Map();
+    const chunkErrors = new Map();
+    const unsubscribe = chunks.map((memberIds, index) =>
+      onSnapshot(
+        query(collection(db, "memberInvites"),
+          where("inviterId", "==", memberIds[0]),
+          where("status", "==", "approved")),
+        snapshot => {
+          if (!active) return;
+          chunkErrors.delete(index);
+          chunkInvites.set(index, snapshot.docs.map(document => ({
+            ...document.data(),
+            id: document.id,
+          })));
+          setTeamPackageData({
+            uid,
+            memberIdsKey: directMemberIdsKey,
+            invites: Array.from(chunkInvites.values()).flat(),
+            loading: chunkInvites.size + chunkErrors.size < chunks.length,
+            error: chunkErrors.size
+              ? "Unable to load team member package sales. Check connection and Firestore permissions."
+              : "",
+          });
+        },
+        error => {
+          if (!active) return;
+          console.error("Team member package sales:", memberIds[0], error.code, error.message);
+          chunkErrors.set(index, error);
+          setTeamPackageData({
+            uid,
+            memberIdsKey: directMemberIdsKey,
+            invites: Array.from(chunkInvites.values()).flat(),
+            loading: chunkInvites.size + chunkErrors.size < chunks.length,
+            error: "Unable to load team member package sales. Check connection and Firestore permissions.",
+          });
+        }
+      )
+    );
+
+    return () => {
+      active = false;
+      unsubscribe.forEach(stop => stop());
+    };
+  }, [user?.uid, role, directMemberIdsKey, directInvitesReady, currentGroup?.invitesError]);
 
 
   const [packageRankProducts, setPackageRankProducts] = useState([]);
@@ -329,7 +401,6 @@ export default function MemberDashboard() {
 
   useEffect(() => {
     setCompletedOrders([]);
-    setOrdersOwner(null);
     setOrdersError("");
     setShowRequirements(false);
 
@@ -363,7 +434,6 @@ export default function MemberDashboard() {
         );
 
         setCompletedOrders(completed);
-        setOrdersOwner(user.uid);
         setOrdersLoading(false);
         setOrdersError("");
       },
@@ -510,24 +580,8 @@ export default function MemberDashboard() {
   // SUMMARY CARDS
   // =================================
 
-  // Completed order sales remain separate from approved invitation package sales.
-  const personalSales = completedOrders.reduce((result, order) => {
-    if (order.memberId !== user?.uid || order.status !== "completed") return result;
-    const cents = Number.isSafeInteger(order.totalCents) && order.totalCents >= 0
-      ? order.totalCents
-      : typeof order.totalPrice === "number" && order.totalPrice >= 0 &&
-        Number.isSafeInteger(Math.round(order.totalPrice * 100))
-        ? Math.round(order.totalPrice * 100) : null;
-    if (cents === null) result.invalid++;
-    else result.cents += cents;
-    return result;
-  }, { cents: 0, invalid: 0 });
-  const orderSalesReady = role === "member" && !!currentProfile &&
-    ordersOwner === user?.uid && !ordersLoading && !ordersError && !rankError;
   // Each approved invitation is a distinct historical package sale.
   // Recalculate from existing records instead of incrementing a stored total.
-  const currentGroup = groupData?.uid === user?.uid ? groupData : null;
-  const groupError = currentGroup?.invitesError || currentGroup?.ordersError || "";
   const packageSalesReady = role === "member" && !!currentProfile &&
     !rankError && !currentGroup?.invitesError && Array.isArray(currentGroup?.invites);
   const packageSales = (currentGroup?.invites || []).reduce((result, invite) => {
@@ -537,41 +591,60 @@ export default function MemberDashboard() {
       Number.isSafeInteger(Math.round(invite.packagePrice * 100))
       ? Math.round(invite.packagePrice * 100) : null;
     if (cents === null) result.invalid++;
-    else {
-      result.cents += cents;
-      result.records.push({ ...invite, cents });
-    }
+    else result.cents += cents;
+    result.records.push({ ...invite, cents });
     return result;
   }, { cents: 0, invalid: 0, records: [] });
   packageSales.records.sort((a,b) => (b.approvedAt?.seconds || 0) - (a.approvedAt?.seconds || 0));
-  const personalSalesReady = orderSalesReady && packageSalesReady;
+  const personalSalesReady = packageSalesReady;
   const formatSales = cents => new Intl.NumberFormat("en-PH", {
     style: "currency", currency: "PHP"
   }).format(cents / 100);
-  const personalSalesLabel = formatSales(personalSales.cents + packageSales.cents);
+  const personalSalesLabel = formatSales(packageSales.cents);
 
-  // Group sales include personal sales once, plus approved direct members' completed orders.
-  const approvedMemberIds = new Set((currentGroup?.invites || [])
-    .filter(r => r.status === "approved" && r.inviterId === user?.uid &&
-      typeof r.memberUid === "string" && r.memberUid && r.memberUid !== user?.uid)
-    .map(r => r.memberUid));
-  const teamSales = (currentGroup?.orders || []).reduce((result, order) => {
-    if (order.status !== "completed" || order.leaderId !== user?.uid ||
-      !approvedMemberIds.has(order.memberId)) return result;
-    const cents = Number.isSafeInteger(order.totalCents) && order.totalCents >= 0
-      ? order.totalCents
-      : typeof order.totalPrice === "number" && order.totalPrice >= 0 &&
-        Number.isSafeInteger(Math.round(order.totalPrice * 100))
-        ? Math.round(order.totalPrice * 100) : null;
-    if (cents === null) result.invalid++;
-    else result.cents += cents;
-    return result;
-  }, { cents: 0, invalid: 0 });
-  const groupSalesReady = personalSalesReady && !groupError &&
-    Array.isArray(currentGroup?.invites) && Array.isArray(currentGroup?.orders);
+  const teamPackageDataMatches = teamPackageData?.uid === user?.uid &&
+    teamPackageData.memberIdsKey === directMemberIdsKey;
+  const teamPackageInvites = teamPackageDataMatches ? teamPackageData.invites : [];
+  const teamMemberSales = directMemberIds.map(memberId => {
+    const memberInvite = (currentGroup?.invites || []).find(invite =>
+      invite.status === "approved" &&
+      invite.inviterId === user?.uid &&
+      invite.memberUid === memberId
+    );
+    const records = teamPackageInvites.filter(invite =>
+      invite.status === "approved" &&
+      invite.inviterId === memberId &&
+      typeof invite.packageId === "string" &&
+      invite.packageId.trim()
+    );
+    const sales = records.reduce((result, invite) => {
+      const cents = typeof invite.packagePrice === "number" && invite.packagePrice >= 0 &&
+        Number.isSafeInteger(Math.round(invite.packagePrice * 100))
+        ? Math.round(invite.packagePrice * 100) : null;
+      if (cents === null) result.invalid++;
+      else result.cents += cents;
+      return result;
+    }, { cents: 0, invalid: 0 });
+    return {
+      id: memberId,
+      name: memberInvite?.fullName || "Member",
+      packageCount: records.length,
+      ...sales,
+    };
+  });
+  const teamPackageSales = teamMemberSales.reduce((total, member) => ({
+    cents: total.cents + member.cents,
+    invalid: total.invalid + member.invalid,
+  }), { cents: 0, invalid: 0 });
+  const teamPackageSalesReady = !directMemberIds.length ||
+    (teamPackageDataMatches && !teamPackageData.loading && !teamPackageData.error);
+  const teamPackageError = teamPackageDataMatches ? teamPackageData.error : "";
+  const groupError = currentGroup?.invitesError || teamPackageError || "";
+
+  const groupSalesReady = personalSalesReady && teamPackageSalesReady;
   const groupSalesLabel = new Intl.NumberFormat("en-PH", {
     style: "currency", currency: "PHP"
-  }).format((personalSales.cents + packageSales.cents + teamSales.cents) / 100);
+  }).format((packageSales.cents + teamPackageSales.cents) / 100);
 
   const summaryCards = [
     {
@@ -668,49 +741,147 @@ export default function MemberDashboard() {
 
       {/* PERSONAL AND GROUP SALES — above rank progress */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 12, width: "100%" }}>
-      <div className="dashboard-summary-card" style={{ width: "100%", boxSizing: "border-box" }}>
-        <div className="dashboard-summary-icon completed">
-          <Wallet size={26} />
-        </div>
-        <div className="dashboard-summary-info">
-          <p>Total Personal Sales</p>
-          <h2>{personalSalesReady ? personalSalesLabel : "—"}</h2>
-          <small style={{display:"block"}}>Completed orders: {orderSalesReady ? formatSales(personalSales.cents) : "—"}</small>
-          <small style={{display:"block"}}>Approved packages: {packageSalesReady ? formatSales(packageSales.cents) : "—"}</small>
-        </div>
-      </div>
-        <div className="dashboard-summary-card" style={{ width: "100%", boxSizing: "border-box" }}>
+        <button
+          type="button"
+          className="dashboard-summary-card md-sales-summary-card"
+          onClick={() => setSalesView("personal")}
+          aria-haspopup="dialog"
+          aria-expanded={salesView === "personal"}
+          aria-label="View personal approved package sales records"
+        >
+          <div className="dashboard-summary-icon completed"><Wallet size={26} /></div>
+          <div className="dashboard-summary-info">
+            <p>Total Personal Sales</p>
+            <h2>{personalSalesReady ? personalSalesLabel : "—"}</h2>
+            <small className="md-sales-view-hint">
+              {packageSalesReady
+                ? `View ${packageSales.records.length} approved package record${packageSales.records.length === 1 ? "" : "s"}`
+                : "View approved package records"}
+            </small>
+          </div>
+        </button>
+        <button
+          type="button"
+          className="dashboard-summary-card md-sales-summary-card"
+          onClick={() => setSalesView("group")}
+          aria-haspopup="dialog"
+          aria-expanded={salesView === "group"}
+          aria-label="View direct members and their personal sales"
+        >
           <div className="dashboard-summary-icon completed"><Users size={26} /></div>
           <div className="dashboard-summary-info">
             <p>Total Group Sales</p>
             <h2>{groupSalesReady ? groupSalesLabel : "—"}</h2>
-            <small>Your sales + approved direct members</small>
+            <small className="md-sales-view-hint">View direct members' personal sales</small>
           </div>
-        </div>
+        </button>
       </div>
-      <details className="purchase-progress-card" style={{boxSizing:"border-box",width:"100%",textAlign:"left"}}>
-        <summary style={{cursor:"pointer",fontWeight:600,color:"#805322"}}>Approved Package Sales Records ({packageSalesReady ? packageSales.records.length : "—"})</summary>
-        {!packageSalesReady ? <p>{currentGroup?.invitesError || "Loading package sales..."}</p> : !packageSales.records.length ? <p>No approved package sales yet.</p> :
-          <div style={{display:"grid",gap:10,marginTop:12}}>
-            {packageSales.records.map(invite => <div key={invite.id} style={{border:"1px solid #e8d3a2",borderRadius:9,padding:12,overflowWrap:"anywhere"}}>
-              <strong>{invite.fullName || "Member"}</strong>
-              <p>{invite.packageName || "Registration package"}</p>
-              <p>Approved: {invite.approvedAt?.toDate?.().toLocaleDateString("en-PH", {timeZone:"Asia/Manila"}) || "—"}</p>
-              <small>Record ID: {invite.id}</small>
-              <p style={{color:"#b80961",fontWeight:700}}>{formatSales(invite.cents)}</p>
-            </div>)}
-          </div>}
-        {packageSalesReady && packageSales.invalid > 0 && <p role="status">{packageSales.invalid} approved package record(s) have invalid amounts and are excluded.</p>}
-      </details>
-      {groupError && <p className="md-profile-error" role="alert">{groupError}</p>}
-      {groupSalesReady && teamSales.invalid > 0 && <p className="md-profile-error" role="status">{teamSales.invalid} team order(s) have invalid amounts and are excluded from Total Group Sales.</p>}
-      {personalSalesReady && personalSales.invalid > 0 && (
-        <p className="md-profile-error" role="status">
-          {personalSales.invalid} completed order(s) have invalid amounts and are excluded from Total Personal Sales.
-        </p>
+
+      {salesView === "personal" && (
+        <div className="md-profile-overlay" onClick={() => setSalesView(null)}>
+          <section
+            className="md-profile-dialog md-sales-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="md-personal-sales-title"
+            onClick={event => event.stopPropagation()}
+          >
+            <div className="md-profile-dialog-head">
+              <div>
+                <h2 id="md-personal-sales-title">Personal Package Sales</h2>
+                <p>Approved packages from members you invited.</p>
+              </div>
+              <button type="button" autoFocus aria-label="Close personal sales" onClick={() => setSalesView(null)}><X size={22}/></button>
+            </div>
+            <div className="md-sales-total">
+              <span>Total Personal Sales</span>
+              <strong>{personalSalesReady ? personalSalesLabel : "—"}</strong>
+            </div>
+            {!packageSalesReady ? (
+              <p role="status">{currentGroup?.invitesError || "Loading approved package records..."}</p>
+            ) : !packageSales.records.length ? (
+              <p>No approved package records yet.</p>
+            ) : (
+              <div className="md-sales-record-list">
+                {packageSales.records.map(invite => (
+                  <article className="md-sales-record" key={invite.id}>
+                    <div className="md-sales-record-info">
+                      <strong>{invite.fullName || "Member"}</strong>
+                      <span>{invite.packageName || "Registration package"}</span>
+                      <small>Approved: {invite.approvedAt?.toDate?.().toLocaleDateString("en-PH", {timeZone:"Asia/Manila"}) || "—"}</small>
+                      <small>Record ID: {invite.id}</small>
+                    </div>
+                    <strong className="md-sales-record-amount">
+                      {invite.cents === null ? "Invalid amount" : formatSales(invite.cents)}
+                    </strong>
+                  </article>
+                ))}
+              </div>
+            )}
+            {packageSalesReady && packageSales.invalid > 0 && (
+              <p className="md-sales-warning" role="status">
+                {packageSales.invalid} record(s) have invalid amounts and are excluded from the total.
+              </p>
+            )}
+          </section>
+        </div>
       )}
 
+      {salesView === "group" && (
+        <div className="md-profile-overlay" onClick={() => setSalesView(null)}>
+          <section
+            className="md-profile-dialog md-sales-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="md-group-sales-title"
+            onClick={event => event.stopPropagation()}
+          >
+            <div className="md-profile-dialog-head">
+              <div>
+                <h2 id="md-group-sales-title">Group Personal Sales</h2>
+                <p>Your personal sales plus each direct member's personal sales.</p>
+              </div>
+              <button type="button" autoFocus aria-label="Close group sales" onClick={() => setSalesView(null)}><X size={22}/></button>
+            </div>
+            {!groupSalesReady ? (
+              <p role={groupError ? "alert" : "status"}>{groupError || "Loading group sales..."}</p>
+            ) : (
+              <>
+                <div className="md-sales-total">
+                  <span>Total Group Sales</span>
+                  <strong>{groupSalesLabel}</strong>
+                </div>
+                <div className="md-sales-record-list">
+                  <article className="md-sales-record">
+                    <div className="md-sales-record-info">
+                      <strong>{currentProfile?.name || "Your personal sales"}</strong>
+                      <span>Your approved invited packages</span>
+                    </div>
+                    <strong className="md-sales-record-amount">{formatSales(packageSales.cents)}</strong>
+                  </article>
+                  {teamMemberSales.map(member => (
+                    <article className="md-sales-record" key={member.id}>
+                      <div className="md-sales-record-info">
+                        <strong>{member.name}</strong>
+                        <span>{member.packageCount} approved package{member.packageCount === 1 ? "" : "s"}</span>
+                      </div>
+                      <strong className="md-sales-record-amount">{formatSales(member.cents)}</strong>
+                    </article>
+                  ))}
+                  {!teamMemberSales.length && <p>No approved direct members yet.</p>}
+                </div>
+                {teamPackageSales.invalid > 0 && (
+                  <p className="md-sales-warning" role="status">
+                    {teamPackageSales.invalid} member package amount(s) are invalid and excluded from the total.
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      )}
 
+      {groupError && <p className="md-profile-error" role="alert">{groupError}</p>}
       {/* LOADING AND ERROR */}
 
       {loading ? (

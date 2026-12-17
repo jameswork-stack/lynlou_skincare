@@ -178,6 +178,40 @@
   .md-profile-hero .md-profile-person {grid-template-columns:minmax(0,28%) minmax(0,1fr);gap:8px;}
   .md-profile-hero .md-edit-profile, .md-profile-hero .md-rank-badge {padding:5px 6px;}
 }
+
+.member-dashboard-page .md-sales-summary-card {
+  appearance: none;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color .18s, box-shadow .18s, transform .18s;
+}
+.member-dashboard-page .md-sales-summary-card:hover {
+  border-color: var(--md-gold);
+  box-shadow: 0 7px 18px #90651d28;
+  transform: translateY(-2px);
+}
+.md-sales-view-hint { display: block; margin-top: 6px; color: var(--md-pink); font-size: 12px; font-weight: 600; }
+.md-sales-dialog { width: min(680px, 100%); }
+.md-sales-dialog .md-profile-dialog-head { align-items: flex-start; }
+.md-sales-dialog .md-profile-dialog-head p { margin-top: 5px; font-size: 13px; }
+.md-sales-total { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 18px 0 12px; padding: 14px; border: 1px solid #e8d3a2; border-radius: 10px; background: #fffaf1; }
+.md-sales-total span { color: #79614f; font-size: 13px; }
+.md-sales-total strong { color: #b80961; font-size: 20px; overflow-wrap: anywhere; text-align: right; }
+.md-sales-record-list { display: grid; gap: 10px; max-height: min(52dvh, 480px); overflow-y: auto; padding: 2px; }
+.md-sales-record { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px; border: 1px solid #e8d3a2; border-radius: 10px; background: #fff; }
+.md-sales-record-info { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.md-sales-record-info > strong { color: #432a22; }
+.md-sales-record-info > span, .md-sales-record-info > small { color: #79614f; font-size: 12px; }
+.md-sales-record-amount { flex-shrink: 0; color: #b80961; text-align: right; overflow-wrap: anywhere; }
+.md-sales-warning { margin-top: 12px !important; padding: 10px; border-radius: 8px; background: #fff0f0; color: #a51e32 !important; font-size: 12px !important; }
+@media (max-width: 520px) {
+  .md-sales-dialog { padding: 16px; }
+  .md-sales-record { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .md-sales-record-amount { align-self: flex-end; }
+}
 /* FULL-WIDTH PROFILE CARD */
 
 .member-dashboard-page .md-profile-hero {
