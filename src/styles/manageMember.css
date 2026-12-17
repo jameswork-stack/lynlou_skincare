@@ -409,7 +409,8 @@
   color: var(--primary-dark);
 }
 
-.member-form-group input {
+.member-form-group input,
+.member-form-group select {
   width: 100%;
   padding: 13px 14px;
   border: 1px solid var(--border);
@@ -421,7 +422,8 @@
   transition: 0.2s ease;
 }
 
-.member-form-group input:focus {
+.member-form-group input:focus,
+.member-form-group select:focus {
   background: white;
   border-color: var(--gold);
   box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.12);
@@ -431,9 +433,21 @@
   color: #b89fa9;
 }
 
-.member-form-group input:disabled {
+.member-form-group input:disabled,
+.member-form-group select:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.member-role-info.member-package-summary {
+  display: block;
+  margin-top: -6px;
+}
+
+.member-package-summary strong {
+  display: block;
+  margin-bottom: 5px;
+  color: #805322;
 }
 
 /* PASSWORD INPUT */

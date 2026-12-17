@@ -87,10 +87,16 @@ const readPackageLines = (data, invite) => {
     return { productId: item.productId, quantity: item.quantity };
   });
 };
+const packageLinesMatch = (left, right) => {
+  const normalize = lines => [...lines]
+    .sort((a, b) => a.productId.localeCompare(b.productId));
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+};
 const initialForm = {
   fullName: "",
   email: "",
   phoneNumber: "",
+  packageId: "",
 };
 
 export default function ManageMember() {
@@ -200,6 +206,102 @@ export default function ManageMember() {
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(initialForm);
+  const [packages, setPackages] = useState([]);
+  const [packagesLoading, setPackagesLoading] = useState(true);
+  const [packagesError, setPackagesError] = useState("");
+  useEffect(() => {
+    setPackages([]);
+    setPackagesError("");
+    setPackagesLoading(true);
+    if (role !== "admin" || !user?.uid) {
+      setPackagesLoading(false);
+      return;
+    }
+
+    return onSnapshot(collection(db, "packages"), snapshot => {
+      const packageList = snapshot.docs
+        .map(document => ({ ...document.data(), id: document.id }))
+        .filter(item => typeof item.packageName === "string" &&
+          item.packageName.trim() &&
+          typeof item.price === "number" &&
+          Number.isFinite(item.price) &&
+          item.price >= 0)
+        .sort((a, b) => a.packageName.localeCompare(b.packageName));
+      setPackages(packageList);
+      setPackagesLoading(false);
+      setPackagesError("");
+    }, err => {
+      console.error("Member package list error:", err);
+      setPackages([]);
+      setPackagesLoading(false);
+      setPackagesError("Unable to load packages. Check Firestore rules and your connection.");
+    });
+  }, [role, user?.uid]);
+  const selectedPackage = packages.find(item => item.id === form.packageId);
+  const selectedPackageKey = selectedPackage
+    ? JSON.stringify({
+      id: selectedPackage.id,
+      packageName: selectedPackage.packageName,
+      price: selectedPackage.price,
+      products: selectedPackage.products ?? [],
+    })
+    : "";
+  const [memberPackagePreview, setMemberPackagePreview] = useState(null);
+  useEffect(() => {
+    if (!showForm || selectedInvite || role !== "admin" || !selectedPackage) return;
+    let active = true;
+    (async () => {
+      try {
+        const snapshot = await getDocFromServer(doc(db, "packages", selectedPackage.id));
+        if (!snapshot.exists()) throw new Error("PACKAGE_CHANGED");
+        const data = snapshot.data();
+        if (data.packageName !== selectedPackage.packageName || data.price !== selectedPackage.price) {
+          throw new Error("PACKAGE_CHANGED");
+        }
+        const lines = readPackageLines(data, {
+          packageName: selectedPackage.packageName,
+          packagePrice: selectedPackage.price,
+        });
+        const selectedLines = readPackageLines(selectedPackage, {
+          packageName: selectedPackage.packageName,
+          packagePrice: selectedPackage.price,
+        });
+        if (!packageLinesMatch(lines, selectedLines)) throw new Error("PACKAGE_CHANGED");
+        const products = await Promise.all(lines.map(line =>
+          getDocFromServer(doc(db, "products", line.productId))
+        ));
+        if (products.some(product => !product.exists())) throw new Error("PACKAGE_PRODUCT_UNAVAILABLE");
+        if (active) {
+          setMemberPackagePreview({
+            packageId: selectedPackage.id,
+            selectionKey: selectedPackageKey,
+            lines,
+            names: products.map(product => product.data().productName || product.id),
+          });
+        }
+      } catch (err) {
+        console.error("New member package preview:", err);
+        if (active) {
+          setMemberPackagePreview({
+            packageId: selectedPackage.id,
+            selectionKey: selectedPackageKey,
+            error: err.message === "PACKAGE_PRODUCT_UNAVAILABLE"
+              ? "This package includes a product that is no longer available."
+              : err.message === "PACKAGE_CHANGED"
+                ? "This package has changed. Choose it again or update it in Packages."
+                : err.code === "permission-denied"
+                  ? "Permission denied while checking this package's products."
+                  : "Unable to verify this package. Check your connection and try again.",
+          });
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, [showForm, selectedInvite, role, selectedPackage, selectedPackageKey]);
+  const memberPackagePreviewMatches = memberPackagePreview?.selectionKey === selectedPackageKey;
+  const memberPackagePreviewReady = memberPackagePreviewMatches &&
+    Array.isArray(memberPackagePreview?.lines) &&
+    !memberPackagePreview.error;
   const [search, setSearch] = useState("");
   const [memberFilter, setMemberFilter] = useState("all");
   const [rankFilter, setRankFilter] = useState("all");
@@ -453,6 +555,27 @@ export default function ManageMember() {
       return;
     }
 
+    if (!selectedInvite) {
+      if (packagesLoading) {
+        setError("Wait for the package list to finish loading.");
+        return;
+      }
+      if (packagesError) {
+        setError(packagesError);
+        return;
+      }
+      if (!selectedPackage) {
+        setError("Select an available package for the new member.");
+        return;
+      }
+      if (!memberPackagePreviewReady) {
+        setError(memberPackagePreviewMatches && memberPackagePreview?.error
+          ? memberPackagePreview.error
+          : "Wait for the selected package's included products to finish loading.");
+        return;
+      }
+    }
+
     const fullName = form.fullName.trim();
     const email = form.email.trim().toLowerCase();
     const phoneNumber = form.phoneNumber.trim();
@@ -579,8 +702,38 @@ export default function ManageMember() {
           ]);
           if (existing.exists()) throw new Error("PROFILE_EXISTS");
           const allocation = nextMemberNumber(counter);
+          const packageRef = doc(db, "packages", form.packageId);
+          const packageSnap = await transaction.get(packageRef);
+          const packageData = packageSnap.data();
+          if (!packageSnap.exists() ||
+              packageData.packageName !== selectedPackage.packageName ||
+              packageData.price !== selectedPackage.price) {
+            throw new Error("PACKAGE_CHANGED");
+          }
+          const packageLines = readPackageLines(packageData, {
+            packageName: selectedPackage.packageName,
+            packagePrice: selectedPackage.price,
+          });
+          const selectedPackageLines = readPackageLines(selectedPackage, {
+            packageName: selectedPackage.packageName,
+            packagePrice: selectedPackage.price,
+          });
+          if (!packageLinesMatch(packageLines, selectedPackageLines)) {
+            throw new Error("PACKAGE_CHANGED");
+          }
+          for (const line of packageLines) {
+            const product = await transaction.get(doc(db, "products", line.productId));
+            if (!product.exists()) throw new Error("PACKAGE_PRODUCT_UNAVAILABLE");
+          }
           transaction.set(memberNumberCounterRef, { lastNumber: allocation.value, lastMemberUid: newUser.uid, updatedAt: serverTimestamp() });
-          transaction.set(profileRef, { ...newProfile, memberNumber: allocation.memberNumber });
+          transaction.set(profileRef, {
+            ...newProfile,
+            memberNumber: allocation.memberNumber,
+            packageId: packageSnap.id,
+            packageName: packageData.packageName,
+            packagePrice: packageData.price,
+            packageRankProducts: packageLines,
+          });
         });
       }
 
@@ -655,7 +808,8 @@ export default function ManageMember() {
         }
       }
 
-      if (err.message === "PACKAGE_CHANGED") { setError("The package changed or contains unavailable products. Close and review the invitation again."); return; }
+      if (err.message === "PACKAGE_CHANGED") { setError("The selected package changed or contains unavailable products. Choose a current package and try again."); return; }
+      if (err.message === "PACKAGE_PRODUCT_UNAVAILABLE") { setError("This package includes a product that is no longer available. Update the package before adding the member."); return; }
       if (err.message === "REQUEST_CHANGED") { setError("The invitation changed or was already reviewed. Close this form and review the latest request."); return; }
       if (err.message === "MEMBER_COUNTER_INVALID") { setError("Unable to assign a member ID because the member number counter is invalid or the five-digit limit has been reached. Ask an administrator to check counters/memberNumbers."); return; }
       switch (err.code) {
@@ -1356,6 +1510,67 @@ export default function ManageMember() {
                 </small>
               </div>
 
+              {!selectedInvite && (
+                <>
+                  <div className="member-form-group">
+                    <label htmlFor="member-package">
+                      Registration Package <span>*</span>
+                    </label>
+                    <select
+                      id="member-package"
+                      name="packageId"
+                      value={selectedPackage ? form.packageId : ""}
+                      onChange={handleChange}
+                      disabled={saving || packagesLoading || !!packagesError || !packages.length}
+                      required
+                      aria-describedby="member-package-status"
+                    >
+                      <option value="" disabled>
+                        {packagesLoading
+                          ? "Loading packages..."
+                          : packagesError
+                            ? "Packages unavailable"
+                            : packages.length
+                              ? "Choose a package"
+                              : "No packages available"}
+                      </option>
+                      {packages.map(item => (
+                        <option key={item.id} value={item.id}>
+                          {item.packageName} — {invitePrice(item.price)}
+                        </option>
+                      ))}
+                    </select>
+                    <div id="member-package-status">
+                      {packagesError && <p role="alert">{packagesError}</p>}
+                      {!packagesLoading && !packagesError && !packages.length && (
+                        <p role="alert">Create a package before adding a member.</p>
+                      )}
+                    </div>
+                  </div>
+                  {selectedPackage && (
+                    <div className="member-role-info member-package-summary" aria-live="polite">
+                      <strong>{selectedPackage.packageName} — {invitePrice(selectedPackage.price)}</strong>
+                      {selectedPackage.details && <p>{selectedPackage.details}</p>}
+                      <p>Included products</p>
+                      {!memberPackagePreviewMatches ? (
+                        <p>Loading package products...</p>
+                      ) : memberPackagePreview.error ? (
+                        <p role="alert">{memberPackagePreview.error}</p>
+                      ) : (
+                        <ul>
+                          {memberPackagePreview.lines.map((line, index) => (
+                            <li key={line.productId}>
+                              {memberPackagePreview.names[index]} × {line.quantity}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <p>These package quantities will count toward rank progress.</p>
+                    </div>
+                  )}
+                </>
+              )}
+
               {selectedInvite && <div className="member-form-group"><label>Team Name</label><input readOnly value={selectedInvite.teamName || ""} /></div>}
               {selectedInvite && <div className="member-form-group"><label>Selected Package</label><input readOnly value={selectedInvite.packageName || "No package recorded"}/><label style={{marginTop:12}}>Package Price</label><input readOnly value={invitePrice(selectedInvite.packagePrice)}/></div>}
               {selectedInvite?.packageId && <div className="member-role-info" style={{display:"block"}}>
@@ -1394,7 +1609,14 @@ export default function ManageMember() {
                 <button
                   type="submit"
                   className="member-save-btn"
-                  disabled={saving || !!(selectedInvite?.packageId && (packagePreview?.invite !== selectedInvite || !packagePreview.lines))}
+                  disabled={saving ||
+                    (!selectedInvite && (
+                      packagesLoading ||
+                      !!packagesError ||
+                      !selectedPackage ||
+                      !memberPackagePreviewReady
+                    )) ||
+                    !!(selectedInvite?.packageId && (packagePreview?.invite !== selectedInvite || !packagePreview.lines))}
                 >
                   <UserPlus size={17} />
 
