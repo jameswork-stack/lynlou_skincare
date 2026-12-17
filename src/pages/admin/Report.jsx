@@ -30,7 +30,7 @@ export default function Report() {
     if(role!=='admin'||!uid) return;
     let active=true;
     const sources={};
-    if(type==='uplines'||type==='members') sources.members=query(collection(db,'users'),where('role','==','member'));
+    if(type==='uplines'||type==='members'||type==='packages') sources.members=query(collection(db,'users'),where('role','==','member'));
     if(type==='uplines'||type==='packages') sources.invites=query(collection(db,'memberInvites'),where('status','==','approved'));
     if(type==='orders') sources.orders=collection(db,'orders');
     const stops=Object.entries(sources).map(([key,source])=>onSnapshot(source,snap=>{
@@ -42,7 +42,7 @@ export default function Report() {
     return ()=>{active=false;stops.forEach(stop=>stop());};
   },[uid,role,type]);
   const data=state?.uid===uid&&state?.type===type?state:null;
-  const required=type==='uplines'?['members','invites']:type==='members'?['members']:type==='packages'?['invites']:['orders'];
+  const required=type==='uplines'?['members','invites']:type==='members'?['members']:type==='packages'?['invites','members']:['orders'];
   const error=required.map(k=>data?.[k+'Error']).filter(Boolean).join(' ');
   const loading=required.some(k=>!Array.isArray(data?.[k]));
   const invalidRange=Boolean(from&&to&&from>to);
@@ -72,7 +72,11 @@ export default function Report() {
       }
       rows=members.filter(m=>children.has(m.id)).map(m=>({...m,date:unknown.has(m.id)?'':first.get(m.id)||'',teamCount:children.get(m.id).size})).filter(m=>{if(!m.date)missing++;return inside(m.date);});
     } else {
-      const records=type==='packages'?invites.filter(r=>r.status==='approved'&&typeof r.packageId==='string'&&r.packageId.trim()):data?.orders||[];
+      const invitationPackages=invites.filter(r=>r.status==='approved'&&typeof r.packageId==='string'&&r.packageId.trim());
+      const invitationMemberIds=new Set(invitationPackages.map(r=>r.memberUid).filter(id=>typeof id==='string'&&id));
+      const directPackages=members.filter(m=>typeof m.packageId==='string'&&m.packageId.trim()&&!m.inviteRequestId&&!invitationMemberIds.has(m.id))
+        .map(m=>({id:`direct-package-${m.id}`,packageId:m.packageId,approvedAt:m.createdAt}));
+      const records=type==='packages'?[...invitationPackages,...directPackages]:data?.orders||[];
       for(const r of records){const d=day(type==='packages'?r.approvedAt:r.createdAt);if(!d)missing++;else if(inside(d))count++;}
     }
     rows.sort((a,b)=>b.date.localeCompare(a.date)||String(a.name||'').localeCompare(String(b.name||''))||a.id.localeCompare(b.id));

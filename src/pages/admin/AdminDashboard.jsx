@@ -49,14 +49,14 @@ function RecordsDialog({ selection, members, packages, onClose }) {
   const records = isPackage ? packages : members.filter(m => selection === "members" || memberRank(m) === selection);
   const sorted = [...records].sort((a,b) => ((isPackage ? b.approvedAt : b.createdAt)?.seconds || 0) - ((isPackage ? a.approvedAt : a.createdAt)?.seconds || 0) || a.id.localeCompare(b.id));
   const keyword = search.trim().toLowerCase();
-  const rows = sorted.filter(r => (isPackage ? [r.fullName,r.email,r.packageName,r.teamName,r.id, money(packageCents(r))] : [r.name,r.email,r.phoneNumber,memberRank(r),r.teamName,r.blocked ? "Blocked" : "Active"]).some(v => String(v ?? "").toLowerCase().includes(keyword)));
+  const rows = sorted.filter(r => (isPackage ? [r.fullName,r.email,r.packageName,r.teamName,r.id, packageCents(r) === null ? "invalid price" : money(packageCents(r))] : [r.name,r.email,r.phoneNumber,memberRank(r),r.teamName,r.blocked ? "Blocked" : "Active"]).some(v => String(v ?? "").toLowerCase().includes(keyword)));
   return <dialog ref={dialog} className="ad-record-dialog" aria-labelledby="ad-record-title" onCancel={e => {e.preventDefault(); onClose();}} onClick={e => {if(e.target === e.currentTarget) onClose();}}>
     <div className="ad-record-panel">
-      <header className="ad-record-header"><div><h2 id="ad-record-title">{title}</h2><p>{isPackage ? "Approved invitations with valid saved package prices." : "Current registered member information."}</p></div><button type="button" className="ad-record-close" aria-label="Close records" onClick={onClose}><X size={22}/></button></header>
+      <header className="ad-record-header"><div><h2 id="ad-record-title">{title}</h2><p>{isPackage ? "Packages selected for approved invitations and directly added members." : "Current registered member information."}</p></div><button type="button" className="ad-record-close" aria-label="Close records" onClick={onClose}><X size={22}/></button></header>
       <div className="ad-record-toolbar"><label className="ad-record-search"><Search size={18}/><input autoFocus type="search" aria-label="Search records" placeholder={isPackage ? "Search member or package..." : "Search name, email, phone or rank..."} value={search} onChange={e=>setSearch(e.target.value)}/></label><span>{rows.length} of {records.length} records</span></div>
       {isPackage && <div className="ad-record-total"><span>{keyword ? "Filtered package sales" : "Total package sales"}</span><strong>{money(rows.reduce((sum,r)=>sum+packageCents(r),0))}</strong></div>}
-      <div className="ad-record-scroll"><table><thead>{isPackage ? <tr><th>No.</th><th>Member</th><th>Package</th><th>Team Name</th><th>Approved Date</th><th>Amount</th></tr> : <tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Rank</th><th>Team Name</th><th>Date Registered</th><th>Status</th></tr>}</thead><tbody>
-        {!rows.length ? <tr><td colSpan={isPackage ? 6 : 8}>{keyword ? "No matching records." : "No records yet."}</td></tr> : rows.map((r,i)=><tr key={r.id}><td>{i+1}</td>{isPackage ? <><td>{r.fullName || "—"}</td><td>{r.packageName || "—"}</td><td>{r.teamName || "—"}</td><td>{recordDate(r.approvedAt)}</td><td className="ad-record-amount">{money(packageCents(r))}</td></> : <><td>{r.name || "—"}</td><td>{r.email || "—"}</td><td>{r.phoneNumber || "—"}</td><td>{memberRank(r)}</td><td>{r.teamName || "—"}</td><td>{recordDate(r.createdAt)}</td><td><span className={r.blocked ? "ad-record-blocked" : "ad-record-active"}>{r.blocked ? "Blocked" : "Active"}</span></td></>}</tr>)}
+      <div className="ad-record-scroll"><table><thead>{isPackage ? <tr><th>No.</th><th>Member</th><th>Package</th><th>Team Name</th><th>Date Availed</th><th>Amount</th></tr> : <tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Rank</th><th>Team Name</th><th>Date Registered</th><th>Status</th></tr>}</thead><tbody>
+        {!rows.length ? <tr><td colSpan={isPackage ? 6 : 8}>{keyword ? "No matching records." : "No records yet."}</td></tr> : rows.map((r,i)=><tr key={r.id}><td>{i+1}</td>{isPackage ? <><td>{r.fullName || "—"}</td><td>{r.packageName || "—"}</td><td>{r.teamName || "—"}</td><td>{recordDate(r.approvedAt)}</td><td className="ad-record-amount">{packageCents(r) === null ? "Invalid price" : money(packageCents(r))}</td></> : <><td>{r.name || "—"}</td><td>{r.email || "—"}</td><td>{r.phoneNumber || "—"}</td><td>{memberRank(r)}</td><td>{r.teamName || "—"}</td><td>{recordDate(r.createdAt)}</td><td><span className={r.blocked ? "ad-record-blocked" : "ad-record-active"}>{r.blocked ? "Blocked" : "Active"}</span></td></>}</tr>)}
       </tbody></table></div>
       <footer className="ad-record-footer"><button type="button" onClick={onClose}>Close</button></footer>
     </div>
@@ -95,19 +95,40 @@ export default function AdminDashboard() {
 
   const report = useMemo(() => {
     const members = data.members || [], orders = data.orders || [];
-    // Registration sales use the historical price saved on each approved invitation.
+    // Keep directly added member packages separate from approved invitation records.
+    const invitationPackages = (data.invites || []).filter(invite =>
+      invite.status === "approved" && typeof invite.packageId === "string" && invite.packageId
+    );
+    const invitationMemberIds = new Set(invitationPackages
+      .map(invite => invite.memberUid)
+      .filter(id => typeof id === "string" && id));
+    const directPackages = members
+      .filter(member => typeof member.packageId === "string" &&
+        member.packageId &&
+        !member.inviteRequestId &&
+        !invitationMemberIds.has(member.id))
+      .map(member => ({
+        id: `direct-package-${member.id}`,
+        memberUid: member.id,
+        fullName: member.name,
+        packageId: member.packageId,
+        packageName: member.packageName,
+        packagePrice: member.packagePrice,
+        email: member.email,
+        teamName: member.teamName,
+        approvedAt: member.createdAt,
+      }));
     let packageSales = 0, packageCount = 0, invalidPackages = 0;
     const packages = [];
-    for (const invite of data.invites || []) {
-      if (invite.status !== "approved" || !invite.packageId) continue;
-      const cents = packageCents(invite);
+    for (const record of [...invitationPackages, ...directPackages]) {
+      const cents = packageCents(record);
+      packages.push(record);
+      packageCount++;
       if (cents === null) {
         invalidPackages++;
         continue;
       }
       packageSales += cents;
-      packages.push(invite);
-      packageCount++;
     }
     const daily = new Map();
     const end = Date.parse(`${today}T00:00:00Z`);
@@ -142,9 +163,9 @@ export default function AdminDashboard() {
   if (role !== "admin") return null;
   return <div className="ad-dashboard">
     {error ? <div className="ad-warning" role="alert">{error}</div> : loading ? <p role="status">Loading dashboard...</p> : <>
-      {!!(report.invalidPackages || report.invalid || report.undated || report.unknownRanks) && <div className="ad-warning" role="status">{report.invalidPackages > 0 && <p>{report.invalidPackages} approved package invitation(s) have invalid prices and are excluded from package sales.</p>}{report.invalid > 0 && <p>{report.invalid} completed order(s) have invalid sales amounts and are excluded from monetary totals.</p>}{report.undated > 0 && <p>{report.undated} completed order(s) have no valid completion date; excluded from the 30-day chart.</p>}{report.unknownRanks > 0 && <p>{report.unknownRanks} member(s) have an unrecognized rank.</p>}</div>}
+      {!!(report.invalidPackages || report.invalid || report.undated || report.unknownRanks) && <div className="ad-warning" role="status">{report.invalidPackages > 0 && <p>{report.invalidPackages} package record(s) have invalid prices and are excluded from package sales.</p>}{report.invalid > 0 && <p>{report.invalid} completed order(s) have invalid sales amounts and are excluded from monetary totals.</p>}{report.undated > 0 && <p>{report.undated} completed order(s) have no valid completion date; excluded from the 30-day chart.</p>}{report.unknownRanks > 0 && <p>{report.unknownRanks} member(s) have an unrecognized rank.</p>}</div>}
       <div className="ad-summary ad-package-summary">
-        <article className="ad-click-card"><button type="button" className="ad-summary-trigger" onClick={()=>setSelection("packages")} aria-haspopup="dialog"><Gift/><div><span>Total Package Sales</span><strong>{money(report.packageSales)}</strong><small>{report.packageCount} approved member packages · All time</small><small className="ad-view-records">View records <ChevronRight size={14}/></small></div></button></article>
+        <article className="ad-click-card"><button type="button" className="ad-summary-trigger" onClick={()=>setSelection("packages")} aria-haspopup="dialog"><Gift/><div><span>Total Package Sales</span><strong>{money(report.packageSales)}</strong><small>{report.packageCount} availed packages · All time</small><small className="ad-view-records">View records <ChevronRight size={14}/></small></div></button></article>
         <article className="ad-click-card"><button type="button" className="ad-summary-trigger" onClick={()=>setSelection("members")} aria-haspopup="dialog"><Users/><div><span>Total Downlines</span><strong>{report.memberCount}</strong><small>All registered members</small><small className="ad-view-records">View members <ChevronRight size={14}/></small></div></button></article>
       </div>
       <section className="ad-card"><h2 className="ad-ribbon"><Medal size={21}/> My Organization (Downlines)</h2><p>Total members by rank · Select a rank to view members</p><div className="ad-ranks ad-click-ranks">{DISPLAY_RANKS.map(rank=><button type="button" key={rank} aria-haspopup="dialog" onClick={()=>setSelection(rank)} className={`ad-rank ad-rank-${RANKS.indexOf(rank)}`}><Medal size={24}/><span>{rank}</span><strong>{report.counts[rank]}</strong><small>{report.memberCount ? (report.counts[rank]/report.memberCount*100).toFixed(1) : "0.0"}% of downlines</small><div className="ad-rank-track"><div style={{width:`${report.memberCount?report.counts[rank]/report.memberCount*100:0}%`}}/></div><small className="ad-view-records">View members <ChevronRight size={14}/></small></button>)}</div>{report.counts["No Rank"] > 0 && <p className="ad-note">{report.counts["No Rank"]} legacy member(s) without a rank are included in Total Downlines.</p>}</section>
