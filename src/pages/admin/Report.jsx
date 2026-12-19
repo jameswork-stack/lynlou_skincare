@@ -60,7 +60,23 @@ function buildReport(data,type,from,to) {
       if(!d){unknown.add(r.inviterId);continue;}
       if(!first.has(r.inviterId)||d<first.get(r.inviterId))first.set(r.inviterId,d);
     }
-    rows=members.filter(m=>children.has(m.id)).map(m=>({...m,date:unknown.has(m.id)?'':first.get(m.id)||'',teamCount:children.get(m.id).size})).filter(m=>{if(!m.date)missing++;return inside(m.date);});
+    // Direct registrations from Admin > Manage Member > Add Member are
+    // uplines from their registration date, even before they invite anyone.
+    // Exclude invited profiles, including older approved invitation records.
+    const approvedInviteMemberIds=new Set(invites
+      .filter(r=>r.status==='approved')
+      .map(r=>r.memberUid||r.id));
+    const isDirectRegistration=m=>!m.inviterId&&!m.inviteRequestId&&!approvedInviteMemberIds.has(m.id);
+    rows=members
+      .filter(m=>isDirectRegistration(m)||children.has(m.id))
+      .map(m=>({
+        ...m,
+        date:isDirectRegistration(m)
+          ? day(m.createdAt)
+          : unknown.has(m.id)?'':first.get(m.id)||'',
+        teamCount:children.get(m.id)?.size||0,
+      }))
+      .filter(m=>{if(!m.date)missing++;return inside(m.date);});
   } else {
     const invitationPackages=invites.filter(r=>r.status==='approved'&&typeof r.packageId==='string'&&r.packageId.trim());
     const invitationMemberIds=new Set(invitationPackages.map(r=>r.memberUid).filter(id=>typeof id==='string'&&id));
