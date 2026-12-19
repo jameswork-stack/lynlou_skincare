@@ -300,3 +300,16 @@
 .forgot-password-container button:hover {
   opacity: 0.75;
 }
+
+/* MOBILE LOGIN LOGO SIZE */
+
+@media (max-width: 768px) {
+  .login-card .login-logo {
+    width: 250px;
+    max-width: 100%;
+    height: auto;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto -4px;
+  }
+}
