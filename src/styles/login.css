@@ -45,11 +45,18 @@
 
 /* RIGHT FORM PANEL */
 
+/* RIGHT FORM PANEL */
+
 .login-form-panel {
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 40px;
+
+  background: url("/login-mobile-bg.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .login-card {
@@ -73,9 +80,9 @@
 
 .login-logo {
   display: block;
-  width: 180px;
+  width: 250px;
   height: auto;
-  margin: 0 auto -4px;
+  margin: 0 auto -20px;
 }
 
 .login-brand-name {
@@ -305,11 +312,11 @@
 
 @media (max-width: 768px) {
   .login-card .login-logo {
-    width: 250px;
+    width: 3200px;
     max-width: 100%;
     height: auto;
     object-fit: contain;
     display: block;
-    margin: 0 auto -4px;
+    margin: 0 auto -25px;
   }
 }
