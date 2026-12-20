@@ -1187,11 +1187,25 @@ export default function ManageMember() {
       inviterByMember.set(memberId, request.inviterId);
     }
   });
+  // Direct admin registrations are team leaders even with zero downlines.
+  // Match the All Upline List report, excluding invited and legacy invited profiles.
+  const approvedInviteMemberIds = new Set(requests
+    .filter(request => request.status === "approved")
+    .map(request => request.memberUid || request.id));
   const teamCounts = new Map();
+  members.forEach(member => {
+    if (!member.inviterId && !member.inviteRequestId && !approvedInviteMemberIds.has(member.id)) {
+      teamCounts.set(member.id, 0);
+    }
+  });
   inviterByMember.forEach(inviterId => {
     teamCounts.set(inviterId, (teamCounts.get(inviterId) || 0) + 1);
   });
   const teamLeaderCount = teamCounts.size;
+  // Display each leader's own team name without overwriting their inviter's team.
+  const displayTeamName = member => teamCounts.has(member.id)
+    ? `${member.name || "Unknown member"} (leader)`
+    : (member.teamName || "—");
   // Use the same UID mapping as the team leader filter and count.
   const viewedLeader = members.find(member => member.id === viewTeamId);
   const viewedTeam = members.filter(member => inviterByMember.get(member.id) === viewTeamId);
@@ -1218,7 +1232,7 @@ export default function ManageMember() {
         .toLowerCase()
         .includes(keyword) ||
       (member.phoneNumber || "").includes(keyword) ||
-      (member.teamName || "").toLowerCase().includes(keyword) ||
+      displayTeamName(member).toLowerCase().includes(keyword) ||
       getRank(member).toLowerCase().includes(keyword)
     );
   });
@@ -1481,7 +1495,7 @@ export default function ManageMember() {
                     <td>
                       <span className="member-role-badge">{getRank(member)}</span>
                     </td>
-                    <td>{member.teamName || "—"}</td>
+                    <td>{displayTeamName(member)}</td>
                     <td>{requestsLoading || requestsError ? "—" : (teamCounts.get(member.id) || 0)}</td>
                     <td>
                       {formatDate(member.createdAt)}
@@ -1567,7 +1581,7 @@ export default function ManageMember() {
                   ["Phone Number",viewedProfile.phoneNumber],
                   ["Role","Member"],
                   ["Rank",getRank(viewedProfile)],
-                  ["Team Name",viewedProfile.teamName || "No team recorded"],
+                  ["Team Name",displayTeamName(viewedProfile)],
                   ["Team Members",requestsLoading || requestsError ? "Unavailable" : String(teamCounts.get(viewedProfile.id) || 0)],
                   ["Date Registered",formatDate(viewedProfile.createdAt)],
                   ["Account Status",viewedProfile.blocked ? "Blocked" : "Active"]
