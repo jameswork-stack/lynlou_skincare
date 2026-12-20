@@ -68,11 +68,52 @@ const nextRank = (member) => {
 const inviteStatus = status => ({ pending: "Pending", approved: "Approved", disapproved: "Disapproved", draft: "Not submitted" }[status] || "Unknown");
 const invitePrice = value => typeof value === "number" && Number.isFinite(value) ? new Intl.NumberFormat("en-PH", {style:"currency",currency:"PHP"}).format(value) : "—";
 const safeInvitePhoto = value => typeof value === "string" && value.length <= 120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+// Compress local uploads to the same JPEG data URL accepted by the existing rules.
+async function compressMemberPhoto(file) {
+  if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Please select a JPG, PNG, or WebP image.");
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error("Please select an image smaller than 10 MB.");
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("Unable to read this image. Choose another picture."));
+      img.src = url;
+    });
+    if (!image.naturalWidth || !image.naturalHeight) {
+      throw new Error("Invalid image dimensions.");
+    }
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Image compression is not available in this browser.");
+    // Preserve the original aspect ratio and reduce both dimensions and quality.
+    for (const maxSide of [400, 320, 240, 180]) {
+      const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.85, 0.72, 0.60, 0.45]) {
+        const result = canvas.toDataURL("image/jpeg", quality);
+        if (safeInvitePhoto(result)) return result;
+      }
+    }
+    throw new Error("Unable to compress this photo. Please choose a smaller image.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function InvitePhoto({ value, name }) {
   const photo = safeInvitePhoto(value);
   return <div style={{position:"relative",width:112,height:112,borderRadius:"50%",overflow:"hidden",border:"2px solid #c49a43",background:"#fff5df",display:"grid",placeItems:"center",fontSize:36,color:"#805322",margin:"0 auto"}}>
     {(name?.trim() || "Member").charAt(0).toUpperCase()}
-    {photo && <img key={photo} src={photo} alt="Invited member profile" onError={e=>{e.currentTarget.style.display="none";}} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>}
+    {photo && <img key={photo} src={photo} alt="Member profile picture" onError={e=>{e.currentTarget.style.display="none";}} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>}
   </div>;
 }
 
@@ -97,6 +138,7 @@ const initialForm = {
   email: "",
   phoneNumber: "",
   packageId: "",
+  profilePhoto: "",
 };
 
 export default function ManageMember() {
@@ -191,6 +233,7 @@ export default function ManageMember() {
       setApprovalError("This is an old invitation with a pre-created Auth account. Resolve it using the previous approval workflow before migrating.");
       return;
     }
+    resetPhotoUpload();
     setSelectedInvite(request);
     setForm({ ...initialForm, fullName: request.fullName, email: request.email, phoneNumber: request.phoneNumber });
     setError(""); setApprovalError(""); setSuccess("");
@@ -206,6 +249,51 @@ export default function ManageMember() {
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(initialForm);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+  const photoTaskRef = useRef(null);
+
+  useEffect(() => {
+    return () => { photoTaskRef.current = null; };
+  }, [role, user?.uid]);
+
+  const resetPhotoUpload = () => {
+    photoTaskRef.current = null;
+    setPhotoBusy(false);
+    setPhotoError("");
+  };
+
+  const handleMemberPhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || selectedInvite || savingRef.current || photoTaskRef.current) return;
+    const task = Symbol("member-photo");
+    photoTaskRef.current = task;
+    setPhotoBusy(true);
+    setPhotoError("");
+    setForm(previous => ({ ...previous, profilePhoto: "" }));
+    try {
+      const photo = await compressMemberPhoto(file);
+      if (photoTaskRef.current === task) {
+        setForm(previous => ({ ...previous, profilePhoto: photo }));
+      }
+    } catch (err) {
+      if (photoTaskRef.current === task) {
+        setPhotoError(err.message || "Unable to prepare profile picture.");
+      }
+    } finally {
+      if (photoTaskRef.current === task) {
+        photoTaskRef.current = null;
+        setPhotoBusy(false);
+      }
+    }
+  };
+
+  const removeMemberPhoto = () => {
+    if (savingRef.current) return;
+    resetPhotoUpload();
+    setForm(previous => ({ ...previous, profilePhoto: "" }));
+  };
   const [packages, setPackages] = useState([]);
   const [packagesLoading, setPackagesLoading] = useState(true);
   const [packagesError, setPackagesError] = useState("");
@@ -334,6 +422,59 @@ export default function ManageMember() {
   }, [role, user?.uid]);
   const [editMember, setEditMember] = useState(null);
   const [editForm, setEditForm] = useState({ name: "", phoneNumber: "" });
+  const [editPhoto, setEditPhoto] = useState("");
+  const [editPhotoBusy, setEditPhotoBusy] = useState(false);
+  const [editPhotoError, setEditPhotoError] = useState("");
+  const editPhotoTaskRef = useRef(null);
+
+  useEffect(() => {
+    return () => { editPhotoTaskRef.current = null; };
+  }, [role, user?.uid]);
+
+  const resetEditPhoto = () => {
+    editPhotoTaskRef.current = null;
+    setEditPhoto("");
+    setEditPhotoBusy(false);
+    setEditPhotoError("");
+  };
+
+  const openEdit = member => {
+    if (role !== "admin" || actionLock.current || savingRef.current || promotionRef.current) return;
+    resetEditPhoto();
+    setActionMenu(null);
+    setMemberActionError("");
+    setEditMember(member);
+    setEditForm({ name: member.name || "", phoneNumber: member.phoneNumber || "" });
+  };
+
+  const closeEdit = () => {
+    if (actionLock.current) return;
+    resetEditPhoto();
+    setEditMember(null);
+    setMemberActionError("");
+  };
+
+  const handleEditPhoto = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !editMember || role !== "admin" || actionLock.current || editPhotoTaskRef.current) return;
+    const task = Symbol("edit-member-photo");
+    editPhotoTaskRef.current = task;
+    setEditPhotoBusy(true);
+    setEditPhotoError("");
+    setMemberActionError("");
+    try {
+      const photo = await compressMemberPhoto(file);
+      if (editPhotoTaskRef.current === task) setEditPhoto(photo);
+    } catch (err) {
+      if (editPhotoTaskRef.current === task) setEditPhotoError(err.message || "Unable to prepare profile picture.");
+    } finally {
+      if (editPhotoTaskRef.current === task) {
+        editPhotoTaskRef.current = null;
+        setEditPhotoBusy(false);
+      }
+    }
+  };
   const [actionBusy, setActionBusy] = useState(false);
   const actionLock = useRef(false);
   const [memberActionError, setMemberActionError] = useState("");
@@ -424,6 +565,9 @@ export default function ManageMember() {
         if (action === "delete") tx.delete(ref);
         else if (action === "edit") {
           if (current.name !== member.name || current.phoneNumber !== member.phoneNumber) throw new Error("MEMBER_CHANGED");
+          // Do not overwrite a photo that changed after the admin opened this form.
+          if (Object.prototype.hasOwnProperty.call(changes, "profilePhoto") &&
+              (current.profilePhoto ?? "") !== (member.profilePhoto ?? "")) throw new Error("MEMBER_CHANGED");
           tx.update(ref, { ...changes, updatedAt: serverTimestamp() });
         } else {
           if (!!current.blocked !== !!member.blocked) throw new Error("MEMBER_CHANGED");
@@ -441,12 +585,19 @@ export default function ManageMember() {
 
   const saveEdit = async e => {
     e.preventDefault();
-    if (!editMember) return;
+    if (!editMember || role !== "admin" || actionLock.current || editPhotoTaskRef.current || editPhotoBusy) return;
+    if (editPhotoError || (editPhoto && !safeInvitePhoto(editPhoto))) {
+      setMemberActionError("Choose a valid profile picture or cancel the replacement before saving.");
+      return;
+    }
     const name = editForm.name.trim(), phoneNumber = editForm.phoneNumber.trim();
     if (!name || name.length > 150 || !/^(09[0-9]{9}|\+639[0-9]{9})$/.test(phoneNumber)) {
       setMemberActionError("Enter a valid full name and Philippine mobile number."); return;
     }
-    if (await changeMember(editMember, "edit", { name, phoneNumber })) setEditMember(null);
+    const changes = { name, phoneNumber };
+    // Leave the existing Firestore photo untouched unless a replacement was chosen.
+    if (editPhoto) changes.profilePhoto = editPhoto;
+    if (await changeMember(editMember, "edit", changes)) closeEdit();
   };
 
   const [saving, setSaving] = useState(false);
@@ -519,6 +670,7 @@ export default function ManageMember() {
   // OPEN ADD MEMBER FORM
 
   const openForm = () => {
+    resetPhotoUpload();
     setSelectedInvite(null);
     setForm(initialForm);
     setError("");
@@ -530,6 +682,7 @@ export default function ManageMember() {
 
   const closeForm = () => {
     if (savingRef.current) return;
+    resetPhotoUpload();
 
     setShowForm(false);
     setSelectedInvite(null);
@@ -556,6 +709,14 @@ export default function ManageMember() {
     }
 
     if (!selectedInvite) {
+      if (photoTaskRef.current || photoBusy) {
+        setError("Please wait for the profile picture to finish compressing.");
+        return;
+      }
+      if (photoError || (form.profilePhoto && !safeInvitePhoto(form.profilePhoto))) {
+        setError("Please choose a valid profile picture or remove it before saving.");
+        return;
+      }
       if (packagesLoading) {
         setError("Wait for the package list to finish loading.");
         return;
@@ -580,6 +741,7 @@ export default function ManageMember() {
     const email = form.email.trim().toLowerCase();
     const phoneNumber = form.phoneNumber.trim();
     const password = DEFAULT_MEMBER_PASSWORD;
+    const directProfilePhoto = selectedInvite ? "" : safeInvitePhoto(form.profilePhoto);
 
     // VALIDATION
 
@@ -733,6 +895,7 @@ export default function ManageMember() {
             packageName: packageData.packageName,
             packagePrice: packageData.price,
             packageRankProducts: packageLines,
+            ...(directProfilePhoto ? { profilePhoto: directProfilePhoto } : {}),
           });
         });
       }
@@ -1273,7 +1436,7 @@ export default function ManageMember() {
             }}><Users size={16}/> View Team Members</button>
           )}
           <button type="button" style={style} disabled={!nextRank(member) || member.blocked || actionBusy} onClick={() => {setActionMenu(null); handlePromote(member);}}><ArrowUpCircle size={16}/> {nextRank(member) ? "Promote" : "Highest Rank"}</button>
-          <button type="button" style={style} onClick={() => {setActionMenu(null);setMemberActionError("");setEditMember(member);setEditForm({name:member.name || "",phoneNumber:member.phoneNumber || ""});}}><Pencil size={16}/> Edit</button>
+          <button type="button" style={style} disabled={actionBusy || saving || promoting} onClick={() => openEdit(member)}><Pencil size={16}/> Edit</button>
           <button type="button" style={style} disabled={actionBusy || saving || promoting} onClick={() => openReward(member)}><Gift size={16}/> Add Reward</button>
           <button type="button" style={style} onClick={() => changeMember(member,member.blocked ? "unblock" : "block")}>{member.blocked ? <Unlock size={16}/> : <Ban size={16}/>} {member.blocked ? "Unblock" : "Block"}</button>
           <button type="button" style={{...style,color:"#b91c1c"}} onClick={() => changeMember(member,"delete")}><Trash2 size={16}/> Delete</button>
@@ -1323,13 +1486,29 @@ export default function ManageMember() {
           </div>
         </div>, document.body
       )}
-      {editMember && <div className="member-modal-overlay" onClick={() => !actionBusy && setEditMember(null)}><div className="member-modal" role="dialog" aria-modal="true" aria-labelledby="edit-member-title" onClick={e => e.stopPropagation()}>
-        <div className="member-modal-header"><h2 id="edit-member-title">Edit Member</h2><button type="button" className="member-close-btn" disabled={actionBusy} onClick={() => setEditMember(null)} aria-label="Close"><X size={23}/></button></div>
+      {editMember && role === "admin" && <div className="member-modal-overlay" onClick={closeEdit}><div className="member-modal" role="dialog" aria-modal="true" aria-labelledby="edit-member-title" onClick={e => e.stopPropagation()}>
+        <div className="member-modal-header"><h2 id="edit-member-title">Edit Member</h2><button type="button" className="member-close-btn" disabled={actionBusy} onClick={closeEdit} aria-label="Close"><X size={23}/></button></div>
         <form onSubmit={saveEdit}>
           {memberActionError && <div className="member-form-error" role="alert">{memberActionError}</div>}
+          <div className="member-form-group" style={{textAlign:"center",margin:"0 0 18px",padding:12,border:"1px solid #e8d3a2",borderRadius:12}}>
+            <InvitePhoto value={editPhoto || editMember.profilePhoto} name={editForm.name}/>
+            <label htmlFor="edit-member-photo" style={{display:"block",margin:"12px 0 6px"}}>Profile Picture (Optional)</label>
+            <input id="edit-member-photo" type="file" accept="image/jpeg,image/png,image/webp"
+              onChange={handleEditPhoto} disabled={actionBusy || editPhotoBusy}
+              style={{width:"100%",maxWidth:"100%",boxSizing:"border-box"}}/>
+            <p style={{fontSize:12,margin:"8px 0",color:"var(--text-secondary)"}}>JPG, PNG or WebP. Automatically compressed before saving.</p>
+            {editPhotoBusy && <p role="status" style={{fontSize:12}}>Compressing picture...</p>}
+            {editPhotoError && <p role="alert" style={{fontSize:12,color:"#b80961"}}>{editPhotoError}</p>}
+            {(editPhoto || editPhotoBusy || editPhotoError) && (
+              <button type="button" disabled={actionBusy} onClick={resetEditPhoto}
+                style={{padding:"8px 12px",border:"1px solid #c49a43",borderRadius:8,background:"#fff",color:"#b80961",fontSize:12,cursor:"pointer"}}>
+                Cancel replacement
+              </button>
+            )}
+          </div>
           <div className="member-form-group"><label>Full Name</label><input required maxLength={150} value={editForm.name} disabled={actionBusy} onChange={e => setEditForm(p => ({...p,name:e.target.value}))}/></div>
           <div className="member-form-group"><label>Phone Number</label><input required type="tel" maxLength={13} value={editForm.phoneNumber} disabled={actionBusy} onChange={e => setEditForm(p => ({...p,phoneNumber:e.target.value}))}/></div>
-          <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={actionBusy} onClick={() => setEditMember(null)}>Cancel</button><button type="submit" className="member-save-btn" disabled={actionBusy}>{actionBusy ? "Saving..." : "Save Changes"}</button></div>
+          <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={actionBusy} onClick={closeEdit}>Cancel</button><button type="submit" className="member-save-btn" disabled={actionBusy || editPhotoBusy || !!editPhotoError}>{actionBusy ? "Saving..." : "Save Changes"}</button></div>
         </form>
       </div></div>}
       {rewardMember && role === "admin" && createPortal(
@@ -1443,6 +1622,30 @@ export default function ManageMember() {
               )}
 
               {selectedInvite && <div style={{textAlign:"center",margin:"0 0 18px",padding:12,border:"1px solid #e8d3a2",borderRadius:12}}><InvitePhoto value={selectedInvite.profilePhoto} name={selectedInvite.fullName}/><p>{safeInvitePhoto(selectedInvite.profilePhoto) ? "Submitted profile picture" : "No profile picture attached"}</p></div>}
+              {!selectedInvite && (
+                <div className="member-form-group" style={{textAlign:"center",margin:"0 0 18px",padding:12,border:"1px solid #e8d3a2",borderRadius:12}}>
+                  <InvitePhoto value={form.profilePhoto} name={form.fullName}/>
+                  <label htmlFor="new-member-photo" style={{display:"block",margin:"12px 0 6px"}}>
+                    Profile Picture (Optional)
+                  </label>
+                  <input id="new-member-photo" type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleMemberPhoto}
+                    disabled={saving || photoBusy}
+                    style={{width:"100%",boxSizing:"border-box",maxWidth:"100%"}}/>
+                  <p style={{fontSize:12,margin:"8px 0",color:"var(--text-secondary)"}}>
+                    JPG, PNG or WebP. Automatically compressed before saving.
+                  </p>
+                  {photoBusy && <p role="status" style={{fontSize:12}}>Compressing picture...</p>}
+                  {photoError && <p role="alert" style={{fontSize:12,color:"#b80961"}}>{photoError}</p>}
+                  {(form.profilePhoto || photoError || photoBusy) && (
+                    <button type="button" onClick={removeMemberPhoto} disabled={saving}
+                      style={{padding:"8px 12px",border:"1px solid #c49a43",borderRadius:8,background:"#fff",color:"#b80961",fontSize:12,cursor:"pointer"}}>
+                      {photoBusy ? "Cancel upload" : "Remove picture"}
+                    </button>
+                  )}
+                </div>
+              )}
               {/* EMAIL ADDRESS */}
 
               <div className="member-form-group">
@@ -1611,6 +1814,7 @@ export default function ManageMember() {
                   className="member-save-btn"
                   disabled={saving ||
                     (!selectedInvite && (
+                      photoBusy || !!photoError ||
                       packagesLoading ||
                       !!packagesError ||
                       !selectedPackage ||
