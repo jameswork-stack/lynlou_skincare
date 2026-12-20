@@ -49,14 +49,14 @@ function RecordsDialog({ selection, members, packages, onClose }) {
   const records = isPackage ? packages : members.filter(m => selection === "members" || memberRank(m) === selection);
   const sorted = [...records].sort((a,b) => ((isPackage ? b.approvedAt : b.createdAt)?.seconds || 0) - ((isPackage ? a.approvedAt : a.createdAt)?.seconds || 0) || a.id.localeCompare(b.id));
   const keyword = search.trim().toLowerCase();
-  const rows = sorted.filter(r => (isPackage ? [r.fullName,r.email,r.packageName,r.teamName,r.id, packageCents(r) === null ? "invalid price" : money(packageCents(r))] : [r.name,r.email,r.phoneNumber,memberRank(r),r.teamName,r.blocked ? "Blocked" : "Active"]).some(v => String(v ?? "").toLowerCase().includes(keyword)));
+  const rows = sorted.filter(r => (isPackage ? [r.fullName,r.email,r.packageName,r.teamName,r.displayTeamName,r.id, packageCents(r) === null ? "invalid price" : money(packageCents(r))] : [r.name,r.email,r.phoneNumber,memberRank(r),r.teamName,r.displayTeamName,r.blocked ? "Blocked" : "Active"]).some(v => String(v ?? "").toLowerCase().includes(keyword)));
   return <dialog ref={dialog} className="ad-record-dialog" aria-labelledby="ad-record-title" onCancel={e => {e.preventDefault(); onClose();}} onClick={e => {if(e.target === e.currentTarget) onClose();}}>
     <div className="ad-record-panel">
       <header className="ad-record-header"><div><h2 id="ad-record-title">{title}</h2><p>{isPackage ? "Packages selected for approved invitations and directly added members." : "Current registered member information."}</p></div><button type="button" className="ad-record-close" aria-label="Close records" onClick={onClose}><X size={22}/></button></header>
       <div className="ad-record-toolbar"><label className="ad-record-search"><Search size={18}/><input autoFocus type="search" aria-label="Search records" placeholder={isPackage ? "Search member or package..." : "Search name, email, phone or rank..."} value={search} onChange={e=>setSearch(e.target.value)}/></label><span>{rows.length} of {records.length} records</span></div>
       {isPackage && <div className="ad-record-total"><span>{keyword ? "Filtered package sales" : "Total package sales"}</span><strong>{money(rows.reduce((sum,r)=>sum+packageCents(r),0))}</strong></div>}
       <div className="ad-record-scroll"><table><thead>{isPackage ? <tr><th>No.</th><th>Member</th><th>Package</th><th>Team Name</th><th>Date Availed</th><th>Amount</th></tr> : <tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Rank</th><th>Team Name</th><th>Date Registered</th><th>Status</th></tr>}</thead><tbody>
-        {!rows.length ? <tr><td colSpan={isPackage ? 6 : 8}>{keyword ? "No matching records." : "No records yet."}</td></tr> : rows.map((r,i)=><tr key={r.id}><td>{i+1}</td>{isPackage ? <><td>{r.fullName || "—"}</td><td>{r.packageName || "—"}</td><td>{r.teamName || "—"}</td><td>{recordDate(r.approvedAt)}</td><td className="ad-record-amount">{packageCents(r) === null ? "Invalid price" : money(packageCents(r))}</td></> : <><td>{r.name || "—"}</td><td>{r.email || "—"}</td><td>{r.phoneNumber || "—"}</td><td>{memberRank(r)}</td><td>{r.teamName || "—"}</td><td>{recordDate(r.createdAt)}</td><td><span className={r.blocked ? "ad-record-blocked" : "ad-record-active"}>{r.blocked ? "Blocked" : "Active"}</span></td></>}</tr>)}
+        {!rows.length ? <tr><td colSpan={isPackage ? 6 : 8}>{keyword ? "No matching records." : "No records yet."}</td></tr> : rows.map((r,i)=><tr key={r.id}><td>{i+1}</td>{isPackage ? <><td>{r.fullName || "—"}</td><td>{r.packageName || "—"}</td><td>{r.displayTeamName || r.teamName || "—"}</td><td>{recordDate(r.approvedAt)}</td><td className="ad-record-amount">{packageCents(r) === null ? "Invalid price" : money(packageCents(r))}</td></> : <><td>{r.name || "—"}</td><td>{r.email || "—"}</td><td>{r.phoneNumber || "—"}</td><td>{memberRank(r)}</td><td>{r.displayTeamName || r.teamName || "—"}</td><td>{recordDate(r.createdAt)}</td><td><span className={r.blocked ? "ad-record-blocked" : "ad-record-active"}>{r.blocked ? "Blocked" : "Active"}</span></td></>}</tr>)}
       </tbody></table></div>
       <footer className="ad-record-footer"><button type="button" onClick={onClose}>Close</button></footer>
     </div>
@@ -95,6 +95,33 @@ export default function AdminDashboard() {
 
   const report = useMemo(() => {
     const members = data.members || [], orders = data.orders || [];
+    // Match Manage Member and Sales: direct registrations are leaders even with zero downlines.
+    const memberById = new Map(members.map(m => [m.id, m]));
+    const approvedInvites = (data.invites || []).filter(r => r.status === "approved");
+    const invitedMemberIds = new Set(approvedInvites.map(r => r.memberUid || r.id));
+    const inviterByMember = new Map();
+    for (const m of members) {
+      if (memberById.has(m.inviterId) && m.inviterId !== m.id) {
+        inviterByMember.set(m.id, m.inviterId);
+      }
+    }
+    for (const r of approvedInvites) {
+      const id = r.memberUid || r.id;
+      if (memberById.has(id) && memberById.has(r.inviterId) &&
+          id !== r.inviterId && !inviterByMember.has(id)) {
+        inviterByMember.set(id, r.inviterId);
+      }
+    }
+    const leaderIds = new Set(inviterByMember.values());
+    for (const m of members) {
+      if (!m.inviterId && !m.inviteRequestId && !invitedMemberIds.has(m.id)) {
+        leaderIds.add(m.id);
+      }
+    }
+    const displayTeamName = (m, fallback) => m && leaderIds.has(m.id)
+      ? `${m.name || "Unknown member"} (leader)`
+      : (m?.teamName || fallback || "—");
+    const memberRows = members.map(m => ({ ...m, displayTeamName: displayTeamName(m) }));
     // Keep directly added member packages separate from approved invitation records.
     const invitationPackages = (data.invites || []).filter(invite =>
       invite.status === "approved" && typeof invite.packageId === "string" && invite.packageId
@@ -122,7 +149,8 @@ export default function AdminDashboard() {
     const packages = [];
     for (const record of [...invitationPackages, ...directPackages]) {
       const cents = packageCents(record);
-      packages.push(record);
+      const linkedMember = memberById.get(record.memberUid || record.id);
+      packages.push({ ...record, displayTeamName: displayTeamName(linkedMember, record.teamName) });
       packageCount++;
       if (cents === null) {
         invalidPackages++;
@@ -153,7 +181,7 @@ export default function AdminDashboard() {
       if (RANKS.includes(rank)) counts[rank]++; else unknownRanks++;
       return { ...m, rank, ...(personal.get(m.id) || { cents: 0, orders: 0 }) };
     }).filter(m => m.cents > 0).sort((a,b) => b.cents - a.cents || String(a.name || "").localeCompare(String(b.name || "")) || a.id.localeCompare(b.id));
-    return { packages, members, packageSales, packageCount, invalidPackages, total, invalid, undated, recentOrders, days, recentTotal: days.reduce((sum,d) => sum+d.cents,0), counts, unknownRanks, leaderboard, memberCount: members.length, orderCount: orders.length };
+    return { packages, members: memberRows, packageSales, packageCount, invalidPackages, total, invalid, undated, recentOrders, days, recentTotal: days.reduce((sum,d) => sum+d.cents,0), counts, unknownRanks, leaderboard, memberCount: members.length, orderCount: orders.length };
   }, [data, today]);
   const error = Object.values(errors).filter(Boolean).join(" ");
   const loading = !data.members || !data.orders || !data.invites;

@@ -62,6 +62,7 @@ export default function InviteMember() {
   useEffect(() => { photoSession.current++; setPhotoBusy(false); photoLock.current = false; return () => { photoSession.current++; }; }, [user?.uid, role]);
   const attachPhoto = async e => {
     const file = e.target.files?.[0]; e.target.value = "";
+    e.target.value = "";
     if (!file || busy.current || photoLock.current) return;
     const session = photoSession.current;
     photoLock.current = true; setPhotoBusy(true); setError("");
@@ -197,6 +198,11 @@ export default function InviteMember() {
     const fullName = form.fullName.trim();
     const email = form.email.trim().toLowerCase();
     const phoneNumber = form.phoneNumber.trim();
+    const profilePhoto = safeInvitePhoto(form.profilePhoto);
+    if (!profilePhoto) {
+      setError("Please attach a profile picture of the invited member.");
+      return;
+    }
     if (!fullName || fullName.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !/^(09[0-9]{9}|\+639[0-9]{9})$/.test(phoneNumber)) {
       setError("Enter a valid name, email and Philippine mobile number."); return;
     }
@@ -213,7 +219,7 @@ export default function InviteMember() {
           const ref = doc(db, "memberInvites", editing.id);
           const current = await checkPending(transaction, ref);
           if (["fullName", "email", "phoneNumber", "packageId", "packageName", "packagePrice", "profilePhoto"].some(key => current[key] !== editing[key])) throw new Error("REQUEST_CHANGED");
-          transaction.update(ref, { fullName, email, phoneNumber, ...packageFields, ...(form.profilePhoto || current.profilePhoto !== undefined ? {profilePhoto: form.profilePhoto} : {}) });
+          transaction.update(ref, { fullName, email, phoneNumber, ...packageFields, profilePhoto });
         });
         reset(); setShowForm(false); setSuccess("Invitation updated.");
         return;
@@ -222,7 +228,7 @@ export default function InviteMember() {
       const teamName = inviter.data()?.name;
       if (!inviter.exists() || inviter.data().role !== "member" || typeof teamName !== "string" || !teamName.trim()) throw new Error("INVALID_TEAM");
       await addDoc(collection(db, "memberInvites"), {
-        fullName, email, phoneNumber, inviterId: user.uid, teamName, ...packageFields, ...(form.profilePhoto ? {profilePhoto: form.profilePhoto} : {}),
+        fullName, email, phoneNumber, inviterId: user.uid, teamName, ...packageFields, profilePhoto,
         requestType: "adminCreatesAccount", status: "pending", createdAt: serverTimestamp()
       });
       reset(); setShowForm(false); setSuccess("Invitation submitted. Awaiting admin approval.");
@@ -302,14 +308,14 @@ export default function InviteMember() {
           {error && <div className="member-form-error" role="alert">{error}</div>}
           {[{name:"email",label:"Email Address",type:"email",maxLength:254},{name:"fullName",label:"Full Name",type:"text",maxLength:150},{name:"phoneNumber",label:"Phone Number",type:"tel",maxLength:13}].map(field => <div className="member-form-group" key={field.name}><label htmlFor={`invite-${field.name}`}>{field.label} <span>*</span></label><input id={`invite-${field.name}`} name={field.name} type={field.type} maxLength={field.maxLength} value={form[field.name]} onChange={change} disabled={saving} required autoComplete="off" placeholder={field.name === "phoneNumber" ? "09XXXXXXXXX" : `Enter ${field.label.toLowerCase()}`}/></div>)}
           <div className="member-form-group" style={{textAlign:"center",padding:14,border:"1px solid #e8d3a2",borderRadius:12}}>
-            <label>Profile Picture (optional)</label>
+            <label>Profile Picture <span>*</span></label>
             <InvitePhoto value={form.profilePhoto} name={form.fullName}/>
             <input type="file" accept="image/*" ref={photoInput} onChange={attachPhoto} hidden style={{display:"none"}} disabled={saving || photoBusy}/>
             <div style={{display:"flex",justifyContent:"center",gap:8,flexWrap:"wrap",marginTop:12}}>
               <button type="button" className="add-member-btn" disabled={saving || photoBusy} onClick={()=>photoInput.current?.click()}>{photoBusy ? "Compressing..." : form.profilePhoto ? "Change Picture" : "Attach Profile Picture"}</button>
               {form.profilePhoto && <button type="button" className="member-cancel-btn" disabled={saving || photoBusy} onClick={()=>setForm(prev=>({...prev,profilePhoto:""}))}>Remove</button>}
             </div>
-            <small style={{display:"block",marginTop:8}}>Picture is compressed automatically and saved with your request. Attach only with the new member's permission.</small>
+            <small style={{display:"block",marginTop:8}}>A profile picture is required. It is compressed automatically and saved with your request. Attach only with the new member's permission.</small>
           </div>
           <fieldset className="invite-package-picker">
             <legend>Select Package *</legend>
@@ -349,7 +355,7 @@ export default function InviteMember() {
             </section>}
           </fieldset>
            <div className="member-role-info"><p>The administrator will create the account and set its password upon approval. The new member starts as a Reseller.</p></div>
-          <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={saving} onClick={closeForm}>Cancel</button><button type="submit" className="member-save-btn" disabled={saving || photoBusy || packagesLoading || !!packagesError || !selectedPackage}><UserPlus size={17}/>{saving ? "Saving..." : editing ? "Save Changes" : "Submit Request"}</button></div>
+          <div className="member-modal-footer"><button type="button" className="member-cancel-btn" disabled={saving} onClick={closeForm}>Cancel</button><button type="submit" className="member-save-btn" disabled={saving || photoBusy || !safeInvitePhoto(form.profilePhoto) || packagesLoading || !!packagesError || !selectedPackage}><UserPlus size={17}/>{saving ? "Saving..." : editing ? "Save Changes" : "Submit Request"}</button></div>
         </form>
       </div></div>}
     </div>
