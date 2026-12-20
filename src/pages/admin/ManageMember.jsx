@@ -18,6 +18,7 @@ import {
   collection,
   doc,
   getDocFromServer,
+  getDocsFromServer,
   query,
   where,
   onSnapshot,
@@ -206,7 +207,7 @@ export default function ManageMember() {
   const toggleInviteMenu = (e, request) => {
     e.stopPropagation(); setActionMenu(null);
     const rect = e.currentTarget.getBoundingClientRect();
-    setInviteMenu(old => old?.id === request.id ? null : {id:request.id, left:Math.max(8,Math.min(rect.right-180,window.innerWidth-188)), top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-150))});
+    setInviteMenu(old => old?.id === request.id ? null : {id:request.id, left:Math.max(8,Math.min(rect.right-180,window.innerWidth-188)), top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-190))});
   };
   const disapproveInvite = async request => {
     setInviteMenu(null);
@@ -225,6 +226,56 @@ export default function ManageMember() {
       console.error("Disapprove invitation:", err);
       setApprovalError(err.message === "REQUEST_CHANGED" ? "The request has changed. Review it again." : err.code === "permission-denied" ? "Permission denied. Publish the disapproval rule." : "Unable to confirm disapproval. Check the latest request status before retrying.");
     } finally { actionLock.current = false; setActionBusy(false); }
+  };
+  const deleteInviteRequest = async request => {
+    setInviteMenu(null);
+    if (role !== "admin" || !user?.uid || actionLock.current || savingRef.current || promotionRef.current || showForm) return;
+    if (!["pending", "disapproved", "draft", "approved"].includes(request.status)) {
+      setApprovalError("This request has an unsupported status. Review it before deleting.");
+      return;
+    }
+    const approved = request.status === "approved";
+    const warning = approved
+      ? "This permanently removes the registration package sales record. An approved request can only be removed here if the member profile no longer exists."
+      : "This permanently removes the invitation request. No existing member or Authentication account will be deleted.";
+    if (!window.confirm(`Delete the invitation request for ${request.fullName || "this member"}? ${warning}`)) return;
+    actionLock.current = true;
+    setActionBusy(true);
+    setApprovalError("");
+    setSuccess("");
+    try {
+      await runTransaction(db, async tx => {
+        const ref = doc(db, "memberInvites", request.id);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new Error("REQUEST_CHANGED");
+        const current = snap.data();
+        if (current.status !== request.status ||
+            current.requestType !== request.requestType ||
+            current.memberUid !== request.memberUid ||
+            inviteReviewFields.some(k => current[k] !== request[k])) throw new Error("REQUEST_CHANGED");
+        if (current.status === "approved") {
+          // Only clean up approved history after the associated member profile is gone.
+          const uid = current.memberUid || request.id;
+          if (typeof uid !== "string" || !uid || uid.includes("/")) throw new Error("INVITE_LINK_INVALID");
+          const profile = await tx.get(doc(db, "users", uid));
+          if (profile.exists()) throw new Error("MEMBER_STILL_EXISTS");
+        }
+        tx.delete(ref);
+      });
+      setViewInviteId(null);
+      setSuccess(`Invitation request for ${request.fullName || "this member"} deleted.`);
+    } catch (err) {
+      console.error("Delete invitation request:", err);
+      setApprovalError(err.message === "MEMBER_STILL_EXISTS"
+        ? "This approved invitation still has a registered member. Delete the member from the Member List to remove both records together."
+        : err.message === "REQUEST_CHANGED" ? "The invitation changed or was already deleted. Review the latest request list."
+        : err.message === "INVITE_LINK_INVALID" ? "Invalid member link. Check this invitation in Firestore."
+        : err.code === "permission-denied" ? "Permission denied. Publish the admin request deletion rule first."
+        : "Unable to confirm deletion. Check your connection and the latest request list before trying again.");
+    } finally {
+      actionLock.current = false;
+      setActionBusy(false);
+    }
   };
   const approveInvite = (request) => {
     if (role !== "admin" || savingRef.current || actionLock.current || promotionRef.current || showForm || request.status !== "pending") return;
@@ -553,16 +604,54 @@ export default function ManageMember() {
   const changeMember = async (member, action, changes = {}) => {
     if (role !== "admin" || !user?.uid || actionLock.current || savingRef.current || promotionRef.current || member.id === user.uid) return false;
     setActionMenu(null);
-    if (action === "delete" && !window.confirm(`Delete ${member.name}'s app profile? Their order history will remain. Delete the Authentication account separately in Firebase Console.`)) return false;
+    if (action === "delete" && !window.confirm(`Delete ${member.name}'s app profile and their own approved invitation record? Related package sales will be removed permanently. Order history and invitations made by this member will remain. Delete the Authentication account separately in Firebase Console.`)) return false;
     if (action === "block" && !window.confirm(`Block ${member.name} from using the app?`)) return false;
     actionLock.current = true; setActionBusy(true); setMemberActionError(""); setSuccess("");
     try {
+      // Use an authoritative server query instead of the possibly stale request list.
+      // New approved invitations cannot be created for an existing profile under the current rules.
+      const linkedRequests = action === "delete"
+        ? await getDocsFromServer(query(collection(db, "memberInvites"), where("memberUid", "==", member.id)))
+        : null;
+
       await runTransaction(db, async tx => {
         const ref = doc(db, "users", member.id);
         const snap = await tx.get(ref);
         if (!snap.exists() || snap.data().role !== "member") throw new Error("MEMBER_CHANGED");
         const current = snap.data();
-        if (action === "delete") tx.delete(ref);
+        if (action === "delete") {
+          const requestIds = new Set(linkedRequests.docs.map(request => request.id));
+          // Also check the stored request ID and legacy invitations keyed by the member UID.
+          if (typeof current.inviteRequestId === "string" && current.inviteRequestId) {
+            if (current.inviteRequestId.includes("/")) throw new Error("INVITE_LINK_INVALID");
+            requestIds.add(current.inviteRequestId);
+          }
+          requestIds.add(member.id);
+
+          // Read every candidate before any write, and verify the link at commit time.
+          const inviteSnapshots = await Promise.all([...requestIds].map(id =>
+            tx.get(doc(db, "memberInvites", id))
+          ));
+          const approvedRefs = [];
+          for (const invitation of inviteSnapshots) {
+            if (!invitation.exists()) continue;
+            const data = invitation.data();
+            if (data.status !== "approved") {
+              // An explicit profile link must not point at an unapproved request.
+              if (invitation.id === current.inviteRequestId) throw new Error("INVITE_LINK_INVALID");
+              continue;
+            }
+            const linkedUid = data.memberUid || invitation.id;
+            if (linkedUid !== member.id) {
+              if (invitation.id === current.inviteRequestId) throw new Error("INVITE_LINK_INVALID");
+              continue;
+            }
+            approvedRefs.push(invitation.ref);
+          }
+          // Both profile and approved request(s) are removed atomically.
+          for (const inviteRef of approvedRefs) tx.delete(inviteRef);
+          tx.delete(ref);
+        }
         else if (action === "edit") {
           if (current.name !== member.name || current.phoneNumber !== member.phoneNumber) throw new Error("MEMBER_CHANGED");
           // Do not overwrite a photo that changed after the admin opened this form.
@@ -574,11 +663,14 @@ export default function ManageMember() {
           tx.update(ref, { blocked: action === "block", updatedAt: serverTimestamp() });
         }
       });
-      setSuccess(action === "delete" ? `${member.name}: app profile deleted. Remove their Auth account in Firebase Console.` : action === "edit" ? "Member information updated." : `${member.name} was ${action === "block" ? "blocked" : "unblocked"}.`);
+      setSuccess(action === "delete" ? `${member.name}: app profile and any linked approved invitation history deleted. Remove their Auth account in Firebase Console.` : action === "edit" ? "Member information updated." : `${member.name} was ${action === "block" ? "blocked" : "unblocked"}.`);
       return true;
     } catch (err) {
       console.error("Member action failed:", err);
-      setMemberActionError(err.message === "MEMBER_CHANGED" ? "Member changed. Refresh and try again." : "Unable to save changes. Check your connection and Firestore rules.");
+      setMemberActionError(err.message === "MEMBER_CHANGED" ? "Member changed. Refresh and try again."
+        : err.message === "INVITE_LINK_INVALID" ? "The member's invitation link is inconsistent. No records were deleted. Check the member and invitation in Firestore."
+        : action === "delete" && err.code === "permission-denied" ? "Permission denied. Publish the approved invitation deletion rule, then try again."
+        : "Unable to save changes. Check your connection and Firestore rules.");
       return false;
     } finally { actionLock.current = false; setActionBusy(false); }
   };
@@ -1251,6 +1343,9 @@ export default function ManageMember() {
           {pending && <button type="button" style={{...style,color:"#397749"}} onClick={() => approveInvite(request)}><CheckCircle2 size={16}/> Approve</button>}
           {pending && <button type="button" style={{...style,color:"#b91c1c"}} onClick={() => disapproveInvite(request)}><Ban size={16}/> Disapprove</button>}
           <button type="button" style={style} onClick={() => {setInviteMenu(null);setViewInviteId(request.id);}}><Eye size={16}/> View</button>
+          <button type="button" style={{...style,color:"#b91c1c"}}
+            disabled={saving || showForm || actionBusy || promoting}
+            onClick={() => deleteInviteRequest(request)}><Trash2 size={16}/> Delete</button>
         </div>, document.body);
       })()}
       {showRequests && role === "admin" && viewInviteId && createPortal(
