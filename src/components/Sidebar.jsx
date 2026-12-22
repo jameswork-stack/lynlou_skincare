@@ -45,6 +45,8 @@ import {
   getViewedRewardIds,
 } from "../utils/rewardReadState";
 
+import AdminInvitePush from "../pages/admin/AdminInvitePush";
+import MemberRewardPush from "../pages/member/MemberRewardPush";
 import "../styles/sidebar.css";
 
 async function compressProfilePhoto(file) {
@@ -549,6 +551,16 @@ export default function Sidebar({
           </div>
         )}
 
+        {user?.uid && (role === "admin" || role === "member") && (
+          <div style={{ margin: "8px 12px 10px", minWidth: 0, flexShrink: 0 }}>
+            {role === "admin" ? (
+              <AdminInvitePush key={user.uid} user={user} />
+            ) : (
+              <MemberRewardPush key={user.uid} user={user} />
+            )}
+          </div>
+        )}
+
         <div className="sidebar-label">
           MAIN MENU
         </div>
@@ -598,6 +610,7 @@ export default function Sidebar({
               </NavLink>
             );
           })}
+
         </nav>
 
         <div className="sidebar-footer">

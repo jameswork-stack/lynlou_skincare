@@ -46,7 +46,6 @@ import {
 import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/manageMember.css";
-import AdminInvitePush from "./AdminInvitePush";
 
 const DEFAULT_MEMBER_PASSWORD = "ilovelynlou143";
 const RANKS = ["Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
@@ -1271,7 +1270,6 @@ export default function ManageMember() {
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        {role === "admin" && user?.uid && <AdminInvitePush key={user.uid} user={user} />}
         <button
           type="button"
           className="add-member-btn request-list-btn"

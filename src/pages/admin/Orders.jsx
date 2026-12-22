@@ -21,6 +21,7 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
+  Trash2,
   Search,
   MoreVertical,
   Printer,
@@ -69,6 +70,11 @@ const allowedTransitions = {
   pending: ["approved", "cancelled"],
   approved: ["completed", "cancelled"],
 };
+
+// Preserve completed sales and the rank promotions they may have earned.
+const deletableStatuses = ["pending", "approved", "cancelled", "rejected"];
+const canDeleteOrder = (order) =>
+  !order.leaderId && deletableStatuses.includes(order.status);
 
 const RANK_STAGES = ["No Rank", "Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
 const RANK_TARGETS = [5, 10, 20, 100];
@@ -490,6 +496,7 @@ export default function Orders() {
 
   const openConfirmAction = (order, newStatus) => {
     if (updatingRef.current || rankSyncRef.current) return;
+    if (newStatus === "delete" && !canDeleteOrder(order)) return;
 
     setActionMenu(null);
     setActionError("");
@@ -557,6 +564,20 @@ export default function Orders() {
           throw new Error("ORDER_STATUS_CHANGED");
         }
 
+        if (newStatus === "delete") {
+          if (!canDeleteOrder(orderData)) {
+            throw new Error("ORDER_DELETE_NOT_ALLOWED");
+          }
+
+          // Firestore does not cascade deletes. Remove the three possible
+          // private price-validation documents in the same transaction.
+          for (const chunkId of ["0", "3", "6"]) {
+            transaction.delete(doc(orderRef, "validation", chunkId));
+          }
+          transaction.delete(orderRef);
+          return null;
+        }
+
         const allowed =
           allowedTransitions[orderData.status] || [];
 
@@ -600,7 +621,7 @@ export default function Orders() {
       }
 
       setSuccess(
-        `Order #${formatOrderId(orderId)} was successfully ${newStatus === "cancelled" ? "disapproved" : newStatus}.` + (promotedRank ? ` Member promoted to ${promotedRank}!` : "")
+        `Order #${formatOrderId(orderId)} was successfully ${newStatus === "delete" ? "deleted" : newStatus === "cancelled" ? "disapproved" : newStatus}.` + (promotedRank ? ` Member promoted to ${promotedRank}!` : "")
       );
 
       setConfirmAction(null);
@@ -618,6 +639,8 @@ export default function Orders() {
         );
       } else if (err.message === "ORDER_ASSIGNED_TO_LEADER") {
         setActionError("This order is assigned to a team leader. Close this form and refresh the list.");
+      } else if (err.message === "ORDER_DELETE_NOT_ALLOWED") {
+        setActionError("This order cannot be deleted. Completed orders are protected.");
       } else if (err.message === "INVALID_STATUS") {
         setActionError(
           "This order cannot be changed to that status."
@@ -628,7 +651,9 @@ export default function Orders() {
         );
       } else {
         setActionError(
-          "Unable to update the order. Please try again."
+          newStatus === "delete"
+            ? "Unable to delete the order. Please try again."
+            : "Unable to update the order. Please try again."
         );
       }
     } finally {
@@ -641,6 +666,7 @@ export default function Orders() {
     approved: "Approve Order",
     completed: "Complete Order",
     cancelled: "Disapprove Order",
+    delete: "Delete Order",
   };
 
   const actionDescriptions = {
@@ -648,6 +674,7 @@ export default function Orders() {
     completed: "This order will be marked as completed.",
     cancelled:
       "This order will be disapproved and cannot be restored from this page.",
+    delete: "This will permanently remove the order and its validation records. This action cannot be undone.",
   };
 
   return (
@@ -915,6 +942,7 @@ export default function Orders() {
           {allowed.includes("approved") && <button type="button" style={{...style,color:"#397749"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"approved")}><CheckCircle2 size={17}/> Approve Order</button>}
           {allowed.includes("completed") && <button type="button" style={{...style,color:"#397749"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"completed")}><PackageCheck size={17}/> Complete Order</button>}
           {allowed.includes("cancelled") && <button type="button" style={{...style,color:"#b91c1c"}} disabled={updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"cancelled")}><XCircle size={17}/> Disapprove Order</button>}
+          <button type="button" style={{...style,color:"#b91c1c",opacity:canDeleteOrder(order)?1:0.45,cursor:canDeleteOrder(order)?"pointer":"not-allowed"}} title={canDeleteOrder(order)?"Permanently delete order":"Completed orders are protected to preserve sales and ranks"} disabled={!canDeleteOrder(order) || updating || syncingRanks || !!confirmAction} onClick={() => openConfirmAction(order,"delete")}><Trash2 size={17}/> Delete Order</button>
         </div>, document.body);
       })()}
       {role === "admin" && viewInfo && createPortal(
@@ -1081,9 +1109,11 @@ export default function Orders() {
           >
 
             <div
-              className={`admin-order-modal-icon ${confirmAction.newStatus}`}
+              className={`admin-order-modal-icon ${confirmAction.newStatus === "delete" ? "cancelled" : confirmAction.newStatus}`}
             >
-              {confirmAction.newStatus === "cancelled" ? (
+              {confirmAction.newStatus === "delete" ? (
+                <Trash2 size={32} />
+              ) : confirmAction.newStatus === "cancelled" ? (
                 <XCircle size={32} />
               ) : confirmAction.newStatus === "completed" ? (
                 <PackageCheck size={32} />
@@ -1098,7 +1128,9 @@ export default function Orders() {
 
             <p>
               Are you sure you want to{" "}
-              {confirmAction.newStatus === "approved"
+              {confirmAction.newStatus === "delete"
+                ? "permanently delete"
+                : confirmAction.newStatus === "approved"
                 ? "approve"
                 : confirmAction.newStatus === "completed"
                 ? "complete"
@@ -1136,12 +1168,12 @@ export default function Orders() {
               </div>
 
               <div>
-                <span>New Status</span>
+                <span>{confirmAction.newStatus === "delete" ? "Action" : "New Status"}</span>
 
                 <strong
-                  className={`admin-order-status ${confirmAction.newStatus}`}
+                  className={`admin-order-status ${confirmAction.newStatus === "delete" ? "cancelled" : confirmAction.newStatus}`}
                 >
-                  {statusLabels[confirmAction.newStatus]}
+                  {confirmAction.newStatus === "delete" ? "Permanent deletion" : statusLabels[confirmAction.newStatus]}
                 </strong>
               </div>
 
@@ -1177,13 +1209,13 @@ export default function Orders() {
 
               <button
                 type="button"
-                className={`admin-order-confirm-btn ${confirmAction.newStatus}`}
+                className={`admin-order-confirm-btn ${confirmAction.newStatus === "delete" ? "cancelled" : confirmAction.newStatus}`}
                 onClick={handleUpdateStatus}
                 disabled={updating || syncingRanks}
               >
-                {updating
-                  ? "Updating..."
-                  : "Confirm"}
+                {confirmAction.newStatus === "delete"
+                  ? (updating ? "Deleting..." : "Delete Order")
+                  : (updating ? "Updating..." : "Confirm")}
               </button>
 
             </div>

@@ -5,7 +5,6 @@ import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import { markRewardsViewed } from "../../utils/rewardReadState";
 import "../../styles/rewards.css";
-import MemberRewardPush from "./MemberRewardPush";
 
 export default function Rewards() {
   const { user, role } = useAuth();
@@ -51,7 +50,6 @@ export default function Rewards() {
     <div className="rewards-page">
       <h1 className="page-title">Rewards</h1>
       <p className="rw-subtitle">View your rewards from Lynlou Skin Essentials.</p>
-      {valid && <MemberRewardPush key={uid} user={user} />}
       <section className="rw-summary">
         <div className="rw-summary-content"><span className="rw-icon"><Trophy size={28}/></span><div><p>Total Rewards</p><strong>{loading || error || !valid ? "—" : rewards.length}</strong></div></div>
       </section>
