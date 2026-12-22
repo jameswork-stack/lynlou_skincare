@@ -46,6 +46,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/manageMember.css";
+import AdminInvitePush from "./AdminInvitePush";
 
 const DEFAULT_MEMBER_PASSWORD = "ilovelynlou143";
 const RANKS = ["Reseller", "Dealer Tier 2", "Dealer Tier 1", "Distributor"];
@@ -145,7 +146,7 @@ const initialForm = {
 export default function ManageMember() {
   const { role, user } = useAuth();
   const [requests, setRequests] = useState([]);
-  const [showRequests, setShowRequests] = useState(false);
+  const [showRequests, setShowRequests] = useState(() => new URLSearchParams(window.location.search).get("requests") === "1");
   const [requestsLoading, setRequestsLoading] = useState(true);
   const [requestsError, setRequestsError] = useState("");
   const [approvalError, setApprovalError] = useState("");
@@ -1271,6 +1272,7 @@ export default function ManageMember() {
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        {role === "admin" && user?.uid && <AdminInvitePush key={user.uid} user={user} />}
         <button
           type="button"
           className="add-member-btn request-list-btn"

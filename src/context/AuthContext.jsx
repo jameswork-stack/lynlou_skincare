@@ -97,9 +97,41 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = async () => {
-    setAuthError("");
-    await signOut(auth);
-  };
+  setAuthError("");
+
+  let notificationCleanupFailed = false;
+  let timeoutId;
+
+  if (role === "admin" && auth.currentUser) {
+    try {
+      const { disableAdminPush } = await import(
+        "../utils/adminInvitePush"
+      );
+
+      await Promise.race([
+        disableAdminPush(auth.currentUser.uid),
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(() => {
+            reject(new Error("Notification cleanup timed out."));
+          }, 5000);
+        }),
+      ]);
+    } catch (error) {
+      console.warn("Notification cleanup failed:", error);
+      notificationCleanupFailed = true;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  await signOut(auth);
+
+  if (notificationCleanupFailed) {
+    alert(
+      "Logged out successfully. Please disable notifications in your device settings because notification cleanup failed."
+    );
+  }
+};
 
   return (
     <AuthContext.Provider
