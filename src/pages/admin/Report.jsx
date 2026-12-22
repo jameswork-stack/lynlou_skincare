@@ -45,20 +45,13 @@ function buildReport(data,type,from,to) {
     rows=members.map(m=>({...m,date:day(m.createdAt)})).filter(m=>{if(!m.date)missing++;return inside(m.date);});
   } else if(type==='uplines') {
     const ids=new Set(members.map(m=>m.id));
-    const first=new Map(), children=new Map(), unknown=new Set();
-    // Determine first approval across ALL history before applying date filters.
+    const children=new Map();
+    // Count direct registered members before applying date filters.
     for(const r of invites) {
       const child=r.memberUid||r.id, leader=r.inviterId;
       if(r.status!=='approved'||!ids.has(leader)||!ids.has(child)||child===leader)continue;
       if(!children.has(leader))children.set(leader,new Set());
       children.get(leader).add(child);
-    }
-    // Historical approvals (including deleted invitees) establish leadership date.
-    for(const r of invites) {
-      if(r.status!=='approved'||!children.has(r.inviterId)||(r.memberUid||r.id)===r.inviterId)continue;
-      const d=day(r.approvedAt);
-      if(!d){unknown.add(r.inviterId);continue;}
-      if(!first.has(r.inviterId)||d<first.get(r.inviterId))first.set(r.inviterId,d);
     }
     // Direct registrations from Admin > Manage Member > Add Member are
     // uplines from their registration date, even before they invite anyone.
@@ -68,12 +61,10 @@ function buildReport(data,type,from,to) {
       .map(r=>r.memberUid||r.id));
     const isDirectRegistration=m=>!m.inviterId&&!m.inviteRequestId&&!approvedInviteMemberIds.has(m.id);
     rows=members
-      .filter(m=>isDirectRegistration(m)||children.has(m.id))
+      .filter(isDirectRegistration)
       .map(m=>({
         ...m,
-        date:isDirectRegistration(m)
-          ? day(m.createdAt)
-          : unknown.has(m.id)?'':first.get(m.id)||'',
+        date:day(m.createdAt),
         teamCount:children.get(m.id)?.size||0,
       }))
       .filter(m=>{if(!m.date)missing++;return inside(m.date);});

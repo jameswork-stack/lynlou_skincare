@@ -1193,18 +1193,17 @@ export default function ManageMember() {
   const approvedInviteMemberIds = new Set(requests
     .filter(request => request.status === "approved")
     .map(request => request.memberUid || request.id));
-  const teamCounts = new Map();
-  members.forEach(member => {
-    if (!member.inviterId && !member.inviteRequestId && !approvedInviteMemberIds.has(member.id)) {
-      teamCounts.set(member.id, 0);
-    }
-  });
+  const directLeaderIds = new Set(members
+    .filter(member => !member.inviterId && !member.inviteRequestId && !approvedInviteMemberIds.has(member.id))
+    .map(member => member.id));
+  // Keep downline counts for every inviter, even if they are not a direct leader.
+  const teamCounts = new Map([...directLeaderIds].map(id => [id, 0]));
   inviterByMember.forEach(inviterId => {
     teamCounts.set(inviterId, (teamCounts.get(inviterId) || 0) + 1);
   });
-  const teamLeaderCount = teamCounts.size;
+  const teamLeaderCount = directLeaderIds.size;
   // Display each leader's own team name without overwriting their inviter's team.
-  const displayTeamName = member => teamCounts.has(member.id)
+  const displayTeamName = member => !requestsLoading && !requestsError && directLeaderIds.has(member.id)
     ? `${member.name || "Unknown member"} (leader)`
     : (member.teamName || "—");
   // Use the same UID mapping as the team leader filter and count.
@@ -1222,7 +1221,7 @@ export default function ManageMember() {
 
   const filteredMembers = members.filter((member) => {
     const keyword = search.trim().toLowerCase();
-    if (memberFilter === "leaders" && !teamCounts.has(member.id)) return false;
+    if (memberFilter === "leaders" && !directLeaderIds.has(member.id)) return false;
     if (rankFilter !== "all" && getRank(member) !== rankFilter) return false;
 
     return (
@@ -1655,7 +1654,7 @@ export default function ManageMember() {
               </div>
               <button type="button" className="member-close-btn" autoFocus onClick={() => setViewTeamId(null)} aria-label="Close team list"><X size={23}/></button>
             </div>
-            {viewedLeader && <div className="member-role-info"><Users size={18}/><p>Team Leader: <strong>{viewedLeader.name}</strong> · {getRank(viewedLeader)}</p></div>}
+            {viewedLeader && <div className="member-role-info"><Users size={18}/><p>{!requestsLoading && !requestsError && directLeaderIds.has(viewedLeader.id) ? "Team Leader" : "Team Member"}: <strong>{viewedLeader.name}</strong> · {getRank(viewedLeader)}</p></div>}
             <div className="member-search" style={{ margin: "16px 0", width: "100%" }}>
               <Search size={18}/>
               <input type="search" aria-label="Search team members" placeholder="Search team members..." value={teamSearch} onChange={e => setTeamSearch(e.target.value)}/>
@@ -1665,7 +1664,7 @@ export default function ManageMember() {
                 <thead><tr><th>No.</th><th>Full Name</th><th>Email Address</th><th>Phone Number</th><th>Rank</th><th>Date Registered</th><th>Status</th></tr></thead>
                 <tbody>
                   {loading || requestsLoading || listError || requestsError || !viewedLeader || !visibleTeam.length ? (
-                    <tr><td colSpan={7} className="member-empty">{loading || requestsLoading ? "Loading team members..." : listError || requestsError || (!viewedLeader ? "This team leader is no longer registered." : teamSearch.trim() ? "No matching team members found." : "No registered team members yet.")}</td></tr>
+                    <tr><td colSpan={7} className="member-empty">{loading || requestsLoading ? "Loading team members..." : listError || requestsError || (!viewedLeader ? "This team member is no longer registered." : teamSearch.trim() ? "No matching team members found." : "No registered team members yet.")}</td></tr>
                   ) : visibleTeam.map((member, index) => (
                     <tr key={member.id}>
                       <td>{index + 1}</td>

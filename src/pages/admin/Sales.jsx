@@ -44,17 +44,20 @@ export default function Sales() {
     const inviter = new Map();
     members.forEach(m => { if (byId.has(m.inviterId) && m.inviterId !== m.id) inviter.set(m.id, m.inviterId); });
     invites.forEach(r => { const id = r.memberUid || r.id; if (byId.has(id) && byId.has(r.inviterId) && id !== r.inviterId && !inviter.has(id)) inviter.set(id, r.inviterId); });
-    // Direct admin registrations are team leaders even with no downlines.
-    // Actual children and sales are still calculated using their original records.
-    const approvedInviteMemberIds = new Set(invites
+    // Only members created directly by the admin qualify as leaders.
+    const approvedInviteByMember = new Map(invites
       .filter(r => r.status === "approved")
-      .map(r => r.memberUid || r.id));
+      .map(r => [r.memberUid || r.id, r]));
+    const directLeaderIds = new Set(members
+      .filter(m => !m.inviterId && !m.inviteRequestId && !approvedInviteByMember.has(m.id))
+      .map(m => m.id));
+    const teamNameFor = m => {
+      if (directLeaderIds.has(m.id)) return `${m.name || "Unknown member"} (leader)`;
+      const approvedInvite = approvedInviteByMember.get(m.id);
+      return m.teamName || approvedInvite?.teamName ||
+        byId.get(inviter.get(m.id) || m.inviterId || approvedInvite?.inviterId)?.name || "—";
+    };
     const groups = new Map();
-    members.forEach(m => {
-      if (!m.inviterId && !m.inviteRequestId && !approvedInviteMemberIds.has(m.id)) {
-        groups.set(m.id, []);
-      }
-    });
     inviter.forEach((leader, id) => { if (!groups.has(leader)) groups.set(leader, []); groups.get(leader).push(id); });
     const totals = new Map();
     let gross = 0, invalid = 0, orderGross = 0, packageGross = 0, invalidPackages = 0;
@@ -99,21 +102,20 @@ export default function Sales() {
       row.packageCents += cents ?? 0;
     }
     const personal = id => totals.get(id) || emptyTotals();
-    // A leader's own team uses their name; non-leaders retain their registered team.
-    const displayTeamName = m => groups.has(m.id) ? `${m.name || "Unknown member"} (leader)` : (m.teamName || "—");
-    const individual = members.map(m => ({ ...m, ...personal(m.id), displayTeamName: displayTeamName(m), historical: false }));
+    const individual = members.map(m => ({ ...m, ...personal(m.id), historical: false, displayTeamName: teamNameFor(m) }));
     totals.forEach((t, id) => { if (!byId.has(id)) individual.push({ id, name: t.orders[0]?.memberName || t.packages[0]?.fullName || "Unknown member", email: t.orders[0]?.memberEmail || t.packages[0]?.email || "", historical: true, ...t }); });
-    const teams = members.filter(m => groups.has(m.id)).map(m => {
-      const children = groups.get(m.id).map(id => ({ ...byId.get(id), ...personal(id) }));
+    const teams = members.filter(m => directLeaderIds.has(m.id) || groups.has(m.id)).map(m => {
+      const children = (groups.get(m.id) || []).map(id => ({ ...byId.get(id), ...personal(id) }));
       const own = personal(m.id);
       const teamCents = children.reduce((sum, c) => sum + c.cents, 0);
-      return { ...m, displayTeamName: displayTeamName(m), own, children, teamCents, cents: own.cents + teamCents, orders: [...own.orders, ...children.flatMap(c => c.orders)], packages: [...own.packages, ...children.flatMap(c => c.packages)], packageCents: own.packageCents + children.reduce((sum, c) => sum + c.packageCents, 0) };
+      return { ...m, own, children, teamCents, cents: own.cents + teamCents, orders: [...own.orders, ...children.flatMap(c => c.orders)], packages: [...own.packages, ...children.flatMap(c => c.packages)], packageCents: own.packageCents + children.reduce((sum, c) => sum + c.packageCents, 0) };
     });
-    return { individual, teams, gross, invalid, orders, members, packages, orderGross, packageGross, invalidPackages };
+    return { individual, teams: teams.filter(m => directLeaderIds.has(m.id)), invitedTeams: teams.filter(m => !directLeaderIds.has(m.id)), directLeaderIds, gross, invalid, orders, members, packages, orderGross, packageGross, invalidPackages };
   }, [data]);
   const error = Object.values(errors).filter(Boolean).join(" ");
   const loading = !data.members || !data.orders || !data.invites;
-  const rows = (filter === "all" ? report.individual : report.teams).filter(m => [m.name, m.email, m.teamName, m.displayTeamName, rank(m)].some(v => String(v || "").toLowerCase().includes(search.trim().toLowerCase()))).sort((a,b) => b.cents - a.cents || String(a.name || "").localeCompare(String(b.name || "")));
+  const isTeamView = filter !== "all";
+  const rows = (filter === "all" ? report.individual : filter === "teams" ? report.teams : report.invitedTeams).filter(m => [m.name, m.email, m.displayTeamName || m.teamName, rank(m)].some(v => String(v || "").toLowerCase().includes(search.trim().toLowerCase()))).sort((a,b) => b.cents - a.cents || String(a.name || "").localeCompare(String(b.name || "")));
   const sortedOrders = [...report.orders].sort((a,b) => (b.completedAt?.seconds || 0) - (a.completedAt?.seconds || 0));
   if (role !== "admin") return null;
   const orderTable = orders => <div className="sales-scroll"><table className="sales-table"><thead><tr><th>Order ID</th><th>Member</th><th>Completed</th><th>Items</th><th>Sales</th></tr></thead><tbody>{orders.length ? [...orders].sort((a,b)=>(b.completedAt?.seconds||0)-(a.completedAt?.seconds||0)).map(o => <tr key={o.id}><td>#{o.id.slice(0,8).toUpperCase()}</td><td>{o.memberName || "—"}</td><td>{dateLabel(o.completedAt)}</td><td>{o.totalQuantity ?? "—"}</td><td>{orderCents(o) === null ? "Invalid total" : money(orderCents(o))}</td></tr>) : <tr><td colSpan={5}>No completed orders.</td></tr>}</tbody></table></div>;
@@ -139,12 +141,12 @@ export default function Sales() {
       </div>
       {activeView === "members" && (
       <section className="sales-card">
-        <div className="sales-header"><div><h2>{filter === "all" ? "Member Sales" : "Team Sales"}</h2><p>{filter === "all" ? "Completed orders and registration package sales for each member." : "Leader's own sales plus direct registered team members' sales."}</p></div><div className="sales-controls"><select aria-label="Sales filter" value={filter} onChange={e=>{setFilter(e.target.value);setExpanded(null);}}><option value="all">All Members ({report.individual.length})</option><option value="teams">Team Leaders ({report.teams.length})</option></select><label className="sales-search"><Search size={18}/><input aria-label="Search members or teams" placeholder="Search members or teams..." value={search} onChange={e=>setSearch(e.target.value)}/></label></div></div>
-        <div className="sales-scroll"><table className="sales-table"><thead><tr><th>{filter === "all" ? "Member" : "Team Leader"}</th><th>Rank</th><th>Team Name</th>{filter === "teams" && <><th>Team Members</th><th>Personal Sales</th><th>Team Members' Sales</th></>}<th>Completed Orders</th><th>Package Sales</th><th>Total Sales</th><th>Details</th></tr></thead><tbody>
-          {rows.length ? rows.map(m => <tr key={m.id}><td><strong>{m.name || "Unknown member"}</strong><small>{m.historical ? "Historical / deleted profile" : m.email}</small></td><td>{m.historical ? "—" : rank(m)}</td><td>{m.displayTeamName || m.teamName || "—"}</td>{filter === "teams" && <><td>{m.children.length}</td><td>{money(m.own.cents)}</td><td>{money(m.teamCents)}</td></>}<td>{m.orders.length}</td><td>{money(m.packageCents)}</td><td className="sales-money">{money(m.cents)}</td><td><button type="button" className="sales-btn" aria-expanded={expanded === m.id} onClick={()=>setExpanded(prev=>prev===m.id?null:m.id)}>{expanded===m.id?<ChevronUp size={16}/>:<ChevronDown size={16}/>} {expanded===m.id?"Hide":"View"}</button></td></tr>) : <tr><td colSpan={filter === "teams" ? 10 : 7}>No matching members.</td></tr>}
+        <div className="sales-header"><div><h2>{filter === "all" ? "Member Sales" : "Team Sales"}</h2><p>{filter === "all" ? "Completed orders and registration package sales for each member." : "The member's own sales plus direct registered team members' sales."}</p></div><div className="sales-controls"><select aria-label="Sales filter" value={filter} onChange={e=>{setFilter(e.target.value);setExpanded(null);}}><option value="all">All Members ({report.individual.length})</option><option value="teams">Team Leaders ({report.teams.length})</option>{report.invitedTeams.length > 0 && <option value="invitedTeams">Invited Member Teams ({report.invitedTeams.length})</option>}</select><label className="sales-search"><Search size={18}/><input aria-label="Search members or teams" placeholder="Search members or teams..." value={search} onChange={e=>setSearch(e.target.value)}/></label></div></div>
+        <div className="sales-scroll"><table className="sales-table"><thead><tr><th>{filter === "all" ? "Member" : filter === "teams" ? "Team Leader" : "Team Member"}</th><th>Rank</th>{isTeamView ? <><th>Team Members</th><th>Personal Sales</th><th>Team Members' Sales</th></> : <th>Team Name</th>}<th>Completed Orders</th><th>Package Sales</th><th>Total Sales</th><th>Details</th></tr></thead><tbody>
+          {rows.length ? rows.map(m => <tr key={m.id}><td><strong>{m.name || "Unknown member"}</strong><small>{m.historical ? "Historical / deleted profile" : m.email}</small></td><td>{m.historical ? "—" : rank(m)}</td>{isTeamView ? <><td>{m.children.length}</td><td>{money(m.own.cents)}</td><td>{money(m.teamCents)}</td></> : <td>{m.displayTeamName || "—"}</td>}<td>{m.orders.length}</td><td>{money(m.packageCents)}</td><td className="sales-money">{money(m.cents)}</td><td><button type="button" className="sales-btn" aria-expanded={expanded === m.id} onClick={()=>setExpanded(prev=>prev===m.id?null:m.id)}>{expanded===m.id?<ChevronUp size={16}/>:<ChevronDown size={16}/>} {expanded===m.id?"Hide":"View"}</button></td></tr>) : <tr><td colSpan={isTeamView ? 9 : 7}>No matching members.</td></tr>}
         </tbody></table></div>
         <p className="sales-note">Showing {rows.length} {filter === "all" ? "member records" : "teams"}. Team totals can overlap; the Total Sales card counts each completed order and registration package only once.</p>
-        {rows.filter(m=>m.id===expanded).map(m=><div className="sales-details" key={m.id}><h3>{filter === "teams" ? `Team ${m.name}` : `${m.name || "Unknown member"} — Sales Details`}</h3>{filter === "teams" && <div className="sales-scroll"><table className="sales-table"><thead><tr><th>Member</th><th>Rank</th><th>Completed Orders</th><th>Personal Sales</th></tr></thead><tbody>{[{...m,...m.own,name:`${m.name} (Leader)`},...m.children].map(c=><tr key={c.id}><td>{c.name}</td><td>{rank(c)}</td><td>{c.orders.length}</td><td>{money(c.cents)}</td></tr>)}</tbody></table></div>}<h3>Completed Orders</h3>{orderTable(m.orders)}<h3>Approved Package Sales</h3>{packageTable(m.packages)}</div>)}
+        {rows.filter(m=>m.id===expanded).map(m=><div className="sales-details" key={m.id}><h3>{isTeamView ? `Team ${m.name}` : `${m.name || "Unknown member"} — Sales Details`}</h3>{isTeamView && <div className="sales-scroll"><table className="sales-table"><thead><tr><th>Member</th><th>Rank</th><th>Completed Orders</th><th>Personal Sales</th></tr></thead><tbody>{[{...m,...m.own,name:report.directLeaderIds.has(m.id) ? `${m.name} (Leader)` : m.name},...m.children].map(c=><tr key={c.id}><td>{c.name}</td><td>{rank(c)}</td><td>{c.orders.length}</td><td>{money(c.cents)}</td></tr>)}</tbody></table></div>}<h3>Completed Orders</h3>{orderTable(m.orders)}<h3>Approved Package Sales</h3>{packageTable(m.packages)}</div>)}
       </section>
       )}
       {activeView === "packages" && <section className="sales-card"><h2>Approved Member Package Sales</h2><p>Registration packages from direct admin registration and approved invitations. {report.packages.length} package record(s).</p>{packageTable(report.packages)}</section>}
