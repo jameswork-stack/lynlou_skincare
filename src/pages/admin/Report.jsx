@@ -78,7 +78,23 @@ function buildReport(data,type,from,to) {
     rows=records.map(r=>({...r,date:day(type==='packages'?r.approvedAt:r.createdAt)})).filter(r=>{if(!r.date)missing++;return inside(r.date);});
   }
   rows.sort((a,b)=>b.date.localeCompare(a.date)||String(a.name||a.fullName||a.memberName||'').localeCompare(String(b.name||b.fullName||b.memberName||''))||a.id.localeCompare(b.id));
-  return {rows,count:rows.length,missing};
+  // Sum the same date-filtered orders shown on screen and exported to PDF.
+  // All order statuses are included; this is order value, not completed sales.
+  let totalOrderCents=0, invalidOrderAmounts=0;
+  if(type==='orders') {
+    for(const order of rows) {
+      const value=orderValue(order);
+      const cents=typeof value==='number'&&Number.isFinite(value)&&value>=0
+        ? Math.round(value*100) : null;
+      if(!Number.isSafeInteger(cents)) {
+        invalidOrderAmounts++;
+        continue;
+      }
+      totalOrderCents+=cents;
+    }
+  }
+  const totalOrderAmount=Number.isSafeInteger(totalOrderCents)?totalOrderCents/100:null;
+  return {rows,count:rows.length,missing,totalOrderAmount,invalidOrderAmounts};
 }
 
 // Use PHP instead of the peso symbol for compatibility with the built-in PDF font.
@@ -131,11 +147,23 @@ function downloadReportPdf(type,report,from,to) {
   doc.setFont('helvetica','bold');
   doc.text(`Total Records: ${report.rows.length.toLocaleString('en-PH')}`,margin,45);
   let startY=50;
+  if(type==='orders') {
+    doc.text(`Total Order Amount: ${pdfMoney(report.totalOrderAmount)}`,margin,startY+1);
+    startY+=6;
+    doc.setFont('helvetica','normal');
+    doc.text('Includes all order statuses; not completed sales only.',margin,startY+1);
+    startY+=6;
+    if(report.invalidOrderAmounts>0) {
+      doc.setTextColor(128,32,68);
+      doc.text(`${report.invalidOrderAmounts} order(s) excluded from the amount: invalid or missing price.`,margin,startY+1);
+      startY+=6;
+    }
+  }
   if(report.missing>0) {
     doc.setFont('helvetica','normal');
     doc.setTextColor(128,32,68);
-    doc.text(`${report.missing} record(s) excluded: missing or uncertain date.`,margin,51);
-    startY=56;
+    doc.text(`${report.missing} record(s) excluded: missing or uncertain date.`,margin,startY+1);
+    startY+=6;
   }
   const {head,body}=pdfTable(type,report.rows);
   autoTable(doc,{
@@ -273,7 +301,12 @@ export default function Report() {
       {exportError&&<p role="alert" style={{color:'#a52e53',marginTop:12}}>{exportError}</p>}
       {invalidRange?<p role="alert">From Date must not be later than To Date.</p>:error?<p role="alert">{error}</p>:loading?<p>Loading report...</p>:<>
         {report.missing>0&&<p className="lr-note">{report.missing} record(s) excluded because the relevant date is missing or uncertain.</p>}
-        {type==='uplines'||type==='members'?<><p>{report.rows.length} record(s)</p><div className="lr-table-wrap"><table><thead><tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Rank</th>{type==='uplines'&&<th>Direct Members</th>}<th>{type==='uplines'?'Date Became Leader':'Date Registered'}</th></tr></thead><tbody>{report.rows.length?report.rows.map((m,i)=><tr key={m.id}><td>{i+1}</td><td>{m.name||'—'}</td><td>{m.email||'—'}</td><td>{m.phoneNumber||'—'}</td><td>{m.rank||'No Rank'}</td>{type==='uplines'&&<td>{m.teamCount}</td>}<td>{m.date}</td></tr>):<tr><td colSpan={type==='uplines'?7:6}>No matching records.</td></tr>}</tbody></table></div></>:<><div className="lr-count"><Icon size={36}/><p>{selected.label}</p><strong>{report.count.toLocaleString('en-PH')}</strong></div><RecordList type={type} rows={report.rows}/></>}
+        {type==='uplines'||type==='members'?<><p>{report.rows.length} record(s)</p><div className="lr-table-wrap"><table><thead><tr><th>No.</th><th>Full Name</th><th>Email</th><th>Phone Number</th><th>Rank</th>{type==='uplines'&&<th>Direct Members</th>}<th>{type==='uplines'?'Date Became Leader':'Date Registered'}</th></tr></thead><tbody>{report.rows.length?report.rows.map((m,i)=><tr key={m.id}><td>{i+1}</td><td>{m.name||'—'}</td><td>{m.email||'—'}</td><td>{m.phoneNumber||'—'}</td><td>{m.rank||'No Rank'}</td>{type==='uplines'&&<td>{m.teamCount}</td>}<td>{m.date}</td></tr>):<tr><td colSpan={type==='uplines'?7:6}>No matching records.</td></tr>}</tbody></table></div></>:<><div className="lr-count"><Icon size={36}/><p>{selected.label}</p><strong>{report.count.toLocaleString('en-PH')}</strong></div>{type==='orders'&&<div style={{marginTop:12,padding:16,border:'1px solid #e2cd9c',borderRadius:10,background:'#fff8fb',textAlign:'center'}}>
+          <p style={{margin:'0 0 6px',fontWeight:600}}>Total Order Amount</p>
+          <strong style={{fontSize:'clamp(22px,4vw,30px)',color:'#802044',overflowWrap:'anywhere'}}>{money(report.totalOrderAmount)}</strong>
+          <p className="lr-note" style={{margin:'8px 0 0'}}>Includes all order statuses; not completed sales only.</p>
+          {report.invalidOrderAmounts>0&&<p className="lr-note" role="status" style={{color:'#a52e53'}}>{report.invalidOrderAmounts} order(s) excluded from the amount due to an invalid or missing price.</p>}
+        </div>}<RecordList type={type} rows={report.rows}/></>}
       </>}
     </section>
   </main>;
