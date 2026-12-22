@@ -10,6 +10,8 @@ import {
   signOut,
 } from "firebase/auth";
 
+import { disableMemberRewardPush } from "../utils/memberRewardPush";
+
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 
@@ -99,37 +101,50 @@ export function AuthProvider({ children }) {
   const logout = async () => {
   setAuthError("");
 
-  let notificationCleanupFailed = false;
   let timeoutId;
 
-  if (role === "admin" && auth.currentUser) {
-    try {
-      const { disableAdminPush } = await import(
-        "../utils/adminInvitePush"
-      );
+  try {
+    const uid = auth.currentUser?.uid;
 
-      await Promise.race([
-        disableAdminPush(auth.currentUser.uid),
-        new Promise((_, reject) => {
-          timeoutId = setTimeout(() => {
-            reject(new Error("Notification cleanup timed out."));
-          }, 5000);
-        }),
-      ]);
-    } catch (error) {
-      console.warn("Notification cleanup failed:", error);
-      notificationCleanupFailed = true;
-    } finally {
-      clearTimeout(timeoutId);
+    if (uid) {
+      let cleanup;
+
+      if (role === "admin") {
+        const { disableAdminPush } = await import(
+          "../utils/adminInvitePush"
+        );
+
+        cleanup = disableAdminPush(uid);
+      }
+
+      if (role === "member") {
+        cleanup = disableMemberRewardPush(uid);
+      }
+
+      if (cleanup) {
+        await Promise.race([
+          cleanup,
+          new Promise((_, reject) => {
+            timeoutId = setTimeout(() => {
+              reject(
+                new Error("Notification cleanup timed out.")
+              );
+            }, 5000);
+          }),
+        ]);
+      }
     }
-  }
 
-  await signOut(auth);
+    await signOut(auth);
 
-  if (notificationCleanupFailed) {
+  } catch (error) {
+    console.error("Logout failed:", error);
+
     alert(
-      "Logged out successfully. Please disable notifications in your device settings because notification cleanup failed."
+      "Unable to complete logout. Please check your connection and try again."
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 };
 
