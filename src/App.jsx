@@ -27,6 +27,7 @@ import MemberAccessGuard from "./components/MemberAccessGuard";
 import Packages from "./pages/admin/packages";
 import Activity from "./pages/admin/Activity";
 import Report from "./pages/admin/Report";
+import AdminRewards from "./pages/admin/Rewards";
 
 // MEMBER PAGES
 import MemberDashboard from "./pages/member/MemberDashboard";
@@ -142,7 +143,12 @@ export default function App() {
                 path="report"
                 element={<Report />}
               />
+               <Route
+              path="rewards"
+              element={<AdminRewards />}
+            />
             </Route>
+           
           </Route>
 
           {/* MEMBER PROTECTED ROUTES */}

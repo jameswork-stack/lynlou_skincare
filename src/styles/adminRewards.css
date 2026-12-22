@@ -1,0 +1,293 @@
+/* Admin Rewards: View All Group Members only */
+.member-modal.rewards-group-modal {
+  --rg-text: #432a35;
+  --rg-muted: #806b75;
+  --rg-pink: #b80961;
+  --rg-burgundy: #802044;
+  --rg-line: #eddee4;
+  --rg-gold-line: #eadbb5;
+  width: min(1160px, 94vw);
+  max-width: 1160px;
+  min-width: 0;
+  padding: 24px;
+  border-radius: 18px;
+  color: var(--rg-text);
+  background: #fff;
+  font-size: 14px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.rewards-group-modal *, .rewards-group-modal *::before, .rewards-group-modal *::after {
+  box-sizing: border-box;
+}
+.rewards-group-modal .member-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.rewards-group-modal .member-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rewards-group-modal .member-modal-icon,
+.rewards-group-modal .member-close-btn {
+  flex-shrink: 0;
+}
+.rewards-group-modal .member-modal-title h2 {
+  color: var(--rg-burgundy);
+  font-size: clamp(19px, 2.3vw, 24px);
+  line-height: 1.25;
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+.rewards-group-modal .member-modal-title p {
+  color: var(--rg-muted);
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.rewards-group-modal .rewards-group-leader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--rg-gold-line);
+  background: #fffbf1;
+  border-radius: 12px;
+  min-width: 0;
+}
+.rewards-group-modal .rewards-group-leader-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #f7ead0;
+  color: #976c1d;
+}
+.rewards-group-modal .rewards-group-leader > div { min-width: 0; }
+.rewards-group-modal .rewards-group-leader strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.rewards-group-modal .rewards-group-leader > div > span {
+  display: block;
+  color: var(--rg-muted);
+  font-size: 12px;
+}
+.rewards-group-modal .rewards-group-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.rewards-group-modal .rewards-group-stat {
+  min-width: 0;
+  padding: 15px 16px;
+  background: white;
+  border: 1px solid var(--rg-line);
+  border-radius: 12px;
+}
+.rewards-group-modal .rewards-group-stat-total {
+  background: #fff5f9;
+  border-color: #f1cfde;
+}
+.rewards-group-modal .rewards-group-stat > span {
+  display: block;
+  color: var(--rg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.rewards-group-modal .rewards-group-stat > strong {
+  display: block;
+  font-size: clamp(18px, 2.4vw, 25px);
+  font-weight: 750;
+  line-height: 1.25;
+  color: var(--rg-burgundy);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rewards-group-modal .rewards-group-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.rewards-group-modal .rewards-group-filter {
+  flex: 0 1 245px;
+  min-width: 0;
+}
+.rewards-group-modal .rewards-group-filter label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--rg-text);
+  font-weight: 700;
+}
+.rewards-group-modal #rewards-group-level {
+  width: 100%;
+  max-width: none;
+  min-height: 42px;
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #dfc9d2;
+  color: var(--rg-text);
+  font: inherit;
+}
+.rewards-group-modal #rewards-group-level:focus-visible,
+.rewards-group-modal .rewards-group-table-wrap:focus-visible {
+  outline: 2px solid var(--rg-pink);
+  outline-offset: 2px;
+}
+.rewards-group-modal .rewards-group-count {
+  color: var(--rg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rewards-group-modal .rewards-group-note {
+  color: var(--rg-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+.rewards-group-modal .rewards-group-table-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(48vh, 475px);
+  overflow: auto;
+  border: 1px solid var(--rg-line);
+  border-radius: 11px;
+  scrollbar-width: thin;
+  scrollbar-color: #ddbace #fff7fa;
+  overscroll-behavior: contain;
+}
+.rewards-group-modal .rewards-group-table {
+  width: 100%;
+  min-width: 940px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.rewards-group-modal .rewards-group-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 12px 10px;
+  background: #fff3f8;
+  color: var(--rg-burgundy);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--rg-line);
+}
+.rewards-group-modal .rewards-group-table td {
+  padding: 14px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rg-line);
+  color: var(--rg-text);
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.rewards-group-modal .rewards-group-table tbody tr:nth-child(even) { background: #fffbfd; }
+.rewards-group-modal .rewards-group-table tbody tr:hover { background: #fff3f8; }
+.rewards-group-modal .rewards-group-table tbody tr:last-child td { border-bottom: 0; }
+.rewards-group-modal .rewards-group-table th:nth-child(1) { width: 52px; }
+.rewards-group-modal .rewards-group-table th:nth-child(2) { width: 220px; }
+.rewards-group-modal .rewards-group-table th:nth-child(3) { width: 150px; }
+.rewards-group-modal .rewards-group-table th:nth-child(4) { width: 100px; }
+.rewards-group-modal .rewards-group-table th:nth-child(5) { width: 118px; }
+.rewards-group-modal .rewards-group-table th:nth-child(6),
+.rewards-group-modal .rewards-group-table th:nth-child(7) { width: 150px; text-align: right; }
+.rewards-group-modal .rewards-group-member-cell strong {
+  display: block;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.rewards-group-modal .rewards-group-member-cell small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--rg-muted);
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rewards-group-modal .rewards-group-level {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f5eef1;
+  color: #765261;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.rewards-group-modal .rewards-group-level.is-direct {
+  background: #fbefd4;
+  color: #80571d;
+}
+.rewards-group-modal .rewards-group-level-type {
+  display: block;
+  color: var(--rg-muted);
+  font-size: 11px;
+  margin-top: 4px;
+}
+.rewards-group-modal .rewards-group-table td.rewards-group-money {
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.rewards-group-modal .rewards-group-table td.rewards-group-money-total {
+  color: var(--rg-burgundy);
+  font-weight: 750;
+}
+.rewards-group-modal .rewards-group-table td.rewards-group-empty {
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--rg-muted);
+}
+.rewards-group-modal .member-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+@media (max-width: 600px) {
+  .member-modal.rewards-group-modal { width: 95vw; padding: 15px; border-radius: 12px; }
+  .rewards-group-modal .member-modal-header { gap: 8px; margin-bottom: 14px; }
+  .rewards-group-modal .member-modal-title { gap: 8px; }
+  .rewards-group-modal .rewards-group-summary { gap: 8px; margin-bottom: 14px; }
+  .rewards-group-modal .rewards-group-stat { padding: 10px; }
+  .rewards-group-modal .rewards-group-stat > span { font-size: 11px; }
+  .rewards-group-modal .rewards-group-stat > strong { font-size: clamp(15px, 4vw, 19px); }
+  .rewards-group-modal .rewards-group-filter { flex: 1 1 100%; }
+  .rewards-group-modal .rewards-group-table-wrap { max-height: 43vh; }
+  .rewards-group-modal .rewards-group-table th,
+  .rewards-group-modal .rewards-group-table td { padding: 10px 9px; }
+}
+@media (max-width: 340px) {
+  .rewards-group-modal .rewards-group-summary { grid-template-columns: minmax(0, 1fr); }
+}

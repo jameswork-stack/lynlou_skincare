@@ -3,7 +3,9 @@ import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { Gift, CalendarDays, Trophy } from "lucide-react";
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
+import { markRewardsViewed } from "../../utils/rewardReadState";
 import "../../styles/rewards.css";
+import MemberRewardPush from "./MemberRewardPush";
 
 export default function Rewards() {
   const { user, role } = useAuth();
@@ -24,6 +26,21 @@ export default function Rewards() {
     });
     return () => { active = false; stop(); };
   }, [uid, role]);
+
+  // Mark only successfully loaded rewards while this page is visible.
+  // New rewards received while this page is open are read when displayed.
+  useEffect(() => {
+    if (!uid || role !== "member" || result.uid !== uid || result.loading || result.error) return;
+    const markVisibleRewards = () => {
+      if (document.visibilityState === "visible") {
+        markRewardsViewed(uid, result.rewards.map(reward => reward.id));
+      }
+    };
+    markVisibleRewards();
+    document.addEventListener("visibilitychange", markVisibleRewards);
+    return () => document.removeEventListener("visibilitychange", markVisibleRewards);
+  }, [uid, role, result]);
+
   const valid = !!uid && role === "member";
   const current = valid && result.uid === uid;
   const rewards = current ? result.rewards : [];
@@ -34,6 +51,7 @@ export default function Rewards() {
     <div className="rewards-page">
       <h1 className="page-title">Rewards</h1>
       <p className="rw-subtitle">View your rewards from Lynlou Skin Essentials.</p>
+      {valid && <MemberRewardPush key={uid} user={user} />}
       <section className="rw-summary">
         <div className="rw-summary-content"><span className="rw-icon"><Trophy size={28}/></span><div><p>Total Rewards</p><strong>{loading || error || !valid ? "—" : rewards.length}</strong></div></div>
       </section>

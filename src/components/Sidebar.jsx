@@ -39,6 +39,12 @@ import {
   getViewedActivityIds,
 } from "../utils/activityReadState";
 
+import {
+  REWARD_READ_STATE_EVENT,
+  rewardReadStorageKey,
+  getViewedRewardIds,
+} from "../utils/rewardReadState";
+
 import "../styles/sidebar.css";
 
 async function compressProfilePhoto(file) {
@@ -142,6 +148,11 @@ const adminLinks = [
     name: "Report",
     path: "/admin/report",
     icon: FileBarChart,
+  },
+  {
+    name: "Rewards",
+    path: "/admin/rewards",
+    icon: Gift,
   },
 ];
 
@@ -258,6 +269,7 @@ export default function Sidebar({
     members: null,
     teamOrders: null,
     activities: null,
+    rewards: null,
   });
 
   const links =
@@ -277,7 +289,7 @@ export default function Sidebar({
       setNotificationCounts((current) => ({
         ...(current.uid === uid
           ? current
-          : { uid, orders: null, members: null, teamOrders: null, activities: null }),
+          : { uid, orders: null, members: null, teamOrders: null, activities: null, rewards: null }),
         [key]: value,
       }));
     };
@@ -319,6 +331,40 @@ export default function Sidebar({
           }
         )
       );
+
+      let rewardIds = null;
+      const updateUnreadRewards = () => {
+        if (!rewardIds) return;
+        const viewed = getViewedRewardIds(uid);
+        updateCount("rewards", rewardIds.filter(id => !viewed.has(id)).length);
+      };
+      const refreshViewedRewards = event => {
+        if (event.detail?.uid === uid) updateUnreadRewards();
+      };
+      const refreshRewardStorage = event => {
+        if (event.key === rewardReadStorageKey(uid) || event.key === null) {
+          updateUnreadRewards();
+        }
+      };
+      window.addEventListener(REWARD_READ_STATE_EVENT, refreshViewedRewards);
+      window.addEventListener("storage", refreshRewardStorage);
+      subscriptions.push(onSnapshot(
+        query(collection(db, "rewards"), where("memberId", "==", uid)),
+        snapshot => {
+          if (!active) return;
+          rewardIds = snapshot.docs.map(reward => reward.id);
+          updateUnreadRewards();
+        },
+        error => {
+          console.error("Sidebar unread rewards listener:", error);
+          rewardIds = null;
+          updateCount("rewards", null);
+        }
+      ));
+      subscriptions.push(() => {
+        window.removeEventListener(REWARD_READ_STATE_EVENT, refreshViewedRewards);
+        window.removeEventListener("storage", refreshRewardStorage);
+      });
 
       let activityIds = [];
       const updateUnreadActivities = () => {
@@ -371,7 +417,7 @@ export default function Sidebar({
       role === "admin"
         ? [currentNotificationCounts?.orders, currentNotificationCounts?.members]
         : role === "member"
-        ? [currentNotificationCounts?.teamOrders, currentNotificationCounts?.activities]
+        ? [currentNotificationCounts?.teamOrders, currentNotificationCounts?.activities, currentNotificationCounts?.rewards]
         : [];
     const total = counts.reduce(
       (sum, count) => sum + (typeof count === "number" ? count : 0),
@@ -519,9 +565,12 @@ export default function Sidebar({
                 ? currentNotificationCounts?.teamOrders
                 : link.path === "/member/activity"
                 ? currentNotificationCounts?.activities
+                : link.path === "/member/rewards"
+                ? currentNotificationCounts?.rewards
                 : null;
             const notificationLabel =
-              link.path === "/member/activity" ? "unread" : "pending";
+              link.path === "/member/activity" || link.path === "/member/rewards"
+                ? "unread" : "pending";
 
             return (
               <NavLink
