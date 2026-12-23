@@ -751,7 +751,7 @@ export default function MemberDashboard() {
         >
           <div className="dashboard-summary-icon completed"><Wallet size={26} /></div>
           <div className="dashboard-summary-info">
-            <p>Total Personal Sales</p>
+            <p>Total Personal Sales Invite</p>
             <h2>{personalSalesReady ? personalSalesLabel : "—"}</h2>
             <small className="md-sales-view-hint">
               {packageSalesReady
