@@ -16,6 +16,7 @@ import {
 
 import {
   ShoppingBag,
+  Wallet,
   Package,
   PackageCheck,
   Clock,
@@ -416,9 +417,21 @@ export default function Orders() {
   // SUMMARY CARDS
   // =================================
 
+  // Sum the same admin order list as the count cards, regardless of filters.
+  // Prefer stored integer cents and fall back to legacy totalPrice values.
+  const totalOrderCents = orders.reduce((sum, order) => {
+    const cents = Number.isSafeInteger(order.totalCents) && order.totalCents >= 0
+      ? order.totalCents
+      : typeof order.totalPrice === "number" && Number.isFinite(order.totalPrice) && order.totalPrice >= 0
+        ? Math.round(order.totalPrice * 100)
+        : 0;
+
+    return sum + cents;
+  }, 0);
+
   const summaryCards = [
     {
-      title: "Total Orders",
+      title: "No. of Orders",
       value: orders.length,
       icon: ShoppingBag,
       type: "all",
@@ -721,6 +734,22 @@ export default function Orders() {
       {/* SUMMARY CARDS */}
 
       <div className="admin-orders-summary">
+
+        <div
+          className="admin-orders-summary-card"
+          style={{ cursor: "default", textAlign: "left", minWidth: 0 }}
+          title="Total amount of all admin orders, including disapproved orders"
+        >
+          <div className="admin-orders-summary-icon all">
+            <Wallet size={25} />
+          </div>
+          <div className="admin-orders-summary-info" style={{ minWidth: 0 }}>
+            <p>Total Order Amount</p>
+            <h2 style={{ overflowWrap: "anywhere" }}>
+              {loading || error ? "—" : formatPrice(totalOrderCents / 100)}
+            </h2>
+          </div>
+        </div>
 
         {summaryCards.map((card) => {
           const Icon = card.icon;
