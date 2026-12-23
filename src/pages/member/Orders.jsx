@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useState, useRef } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { ShoppingBag, Package, PackageCheck, Clock, CheckCircle2, XCircle, Search, MoreVertical, Eye, CalendarDays, UserRound, Phone, X, AlertTriangle } from "lucide-react";
+import { ShoppingBag, Wallet, Package, PackageCheck, Clock, CheckCircle2, XCircle, Search, MoreVertical, Eye, CalendarDays, UserRound, Phone, X, AlertTriangle } from "lucide-react";
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import "../../styles/orders.css";
@@ -199,8 +199,19 @@ export default function Orders() {
   );
   const viewedOrder = orders.find(o => o.id === viewInfo?.id);
   const filteredOrders = orders.filter(o => (statusFilter === "all" || o.status === statusFilter) && [o.id,o.memberName,o.memberEmail,...(Array.isArray(o.items)?o.items.map(i=>i.productName):[])].some(v=>String(v||"").toLowerCase().includes(search.trim().toLowerCase())));
+  // Sum all team orders, regardless of search or status filter (same as admin).
+  // Prefer stored integer cents and fall back to legacy totalPrice values.
+  const totalOrderCents = orders.reduce((sum, order) => {
+    const cents = Number.isSafeInteger(order.totalCents) && order.totalCents >= 0
+      ? order.totalCents
+      : typeof order.totalPrice === "number" && Number.isFinite(order.totalPrice) && order.totalPrice >= 0
+        ? Math.round(order.totalPrice * 100)
+        : 0;
+    return sum + cents;
+  }, 0);
+  const formattedOrderAmount = formatPrice(totalOrderCents / 100);
   const summaryCards = [
-    {title:"Total Orders",type:"all",icon:ShoppingBag},
+    {title:"No. of Orders",type:"all",icon:ShoppingBag},
     {title:"Pending",type:"pending",icon:Clock},
     {title:"Approved",type:"approved",icon:CheckCircle2},
     {title:"Completed",type:"completed",icon:PackageCheck},
@@ -230,6 +241,25 @@ export default function Orders() {
       {/* SUMMARY CARDS */}
 
       <div className="admin-orders-summary">
+
+        <div
+          className="admin-orders-summary-card admin-orders-total-amount"
+          style={{ cursor: "default", textAlign: "left", minWidth: 0 }}
+          title="Total amount of all team orders, including disapproved orders"
+        >
+          <div className="admin-orders-summary-icon all">
+            <Wallet size={25} />
+          </div>
+          <div className="admin-orders-summary-info" style={{ minWidth: 0 }}>
+            <p>Total Order Amount</p>
+            <h2
+              className="admin-orders-total-amount-value"
+              style={{ "--amount-chars": Math.max(1, formattedOrderAmount.length) }}
+            >
+              {loading || error ? "—" : formattedOrderAmount}
+            </h2>
+          </div>
+        </div>
 
         {summaryCards.map((card) => {
           const Icon = card.icon;

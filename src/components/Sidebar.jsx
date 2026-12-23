@@ -170,12 +170,12 @@ const memberLinks = [
     icon: ShoppingCart,
   },
   {
-    name: "My Order",
+    name: "My Order History",
     path: "/member/my-order",
     icon: ClipboardList,
   },
   {
-  name: "Team Orders",
+  name: "Team Order Summary",
   path: "/member/orders",
   icon: ClipboardList,
   },
