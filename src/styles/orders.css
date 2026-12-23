@@ -1013,3 +1013,4 @@
     font-size: clamp(11px, calc(140cqi / var(--amount-chars, 12)), var(--amount-max-font));
   }
 }
+

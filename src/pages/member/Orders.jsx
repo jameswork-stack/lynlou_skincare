@@ -1,11 +1,37 @@
 import { createPortal } from "react-dom";
 import { useEffect, useState, useRef } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { ShoppingBag, Package, PackageCheck, Clock, CheckCircle2, XCircle, Search, MoreVertical, Eye, CalendarDays, UserRound, X, AlertTriangle } from "lucide-react";
+import { ShoppingBag, Package, PackageCheck, Clock, CheckCircle2, XCircle, Search, MoreVertical, Eye, CalendarDays, UserRound, Phone, X, AlertTriangle } from "lucide-react";
 import { db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import "../../styles/orders.css";
 import { useMemberStock, updateTeamOrderWithStock, calculateStock, checkStock } from "../../utils/memberStock";
+
+// Approved invitations carry the profile photo the admin approved.
+const safeTeamProfilePhoto = value =>
+  typeof value === "string" && value.length <= 120000 &&
+  /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+
+function TeamOrderMemberAvatar({ photo, name }) {
+  const [failedPhoto, setFailedPhoto] = useState(null);
+  const initials = (name || "Member").trim().split(/\s+/).filter(Boolean)
+    .slice(0, 2).map(part => part.charAt(0).toUpperCase()).join("") || "M";
+
+  return (
+    <div className="admin-order-icon" aria-hidden="true"
+      style={{ borderRadius: "50%", overflow: "hidden", position: "relative" }}>
+      <span style={{ fontSize: "clamp(13px, 3vw, 18px)", fontWeight: 700 }}>
+        {initials}
+      </span>
+      {photo && failedPhoto !== photo && (
+        <img key={photo} src={photo} alt="" loading="lazy" decoding="async"
+          onError={() => setFailedPhoto(photo)}
+          style={{ position: "absolute", inset: 0, display: "block", width: "100%",
+            height: "100%", objectFit: "cover", objectPosition: "center" }} />
+      )}
+    </div>
+  );
+}
 
 const formatPrice = (price) =>
   new Intl.NumberFormat("en-PH", {
@@ -52,6 +78,7 @@ export default function Orders() {
     setStockNotice({ uid: user?.uid, message, orderId, insufficient });
   };
   const [state, setState] = useState({uid:null, orders:[], loading:true, error:""});
+  const [teamProfileState, setTeamProfileState] = useState({uid:null, profiles:{}});
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [actionMenu, setActionMenu] = useState(null);
@@ -107,6 +134,42 @@ export default function Orders() {
     });
     return () => { active = false; unsubscribe(); };
   }, [user?.uid,role]);
+  // Read only invitations submitted by this member, using the same
+  // authorized query as InviteMember.jsx. Do not read private users docs.
+  useEffect(() => {
+    const uid = user?.uid;
+    setTeamProfileState({uid, profiles:{}});
+    if (!uid || role !== "member") return;
+    let active = true;
+    const unsubscribe = onSnapshot(
+      query(collection(db, "memberInvites"), where("inviterId", "==", uid)),
+      snapshot => {
+        if (!active) return;
+        const profiles = Object.create(null);
+        snapshot.docs.forEach(invite => {
+          const data = invite.data();
+          if (data.status !== "approved" || data.inviterId !== uid) return;
+          // Current invitations use memberUid; old records may use the UID as ID.
+          const memberId = typeof data.memberUid === "string" && data.memberUid
+            ? data.memberUid : invite.id;
+          profiles[memberId] = {
+            name: typeof data.fullName === "string" ? data.fullName.trim() : "",
+            photo: safeTeamProfilePhoto(data.profilePhoto),
+            phone: typeof data.phoneNumber === "string" ? data.phoneNumber.trim() : "",
+          };
+        });
+        setTeamProfileState({uid, profiles});
+      },
+      err => {
+        if (!active) return;
+        console.error("Team member profile photo loading:", err);
+        // Never hide orders or disable stock/actions when photos cannot load.
+        setTeamProfileState({uid, profiles:{}});
+      }
+    );
+    return () => { active = false; unsubscribe(); };
+  }, [user?.uid, role]);
+
   useEffect(() => {
     if (!actionMenu && !viewInfo) return;
     const close = () => setActionMenu(null);
@@ -203,6 +266,11 @@ export default function Orders() {
       <div className="admin-orders-list">
         {loading ? <div className="admin-orders-empty"><ShoppingBag size={40}/><p>Loading team orders...</p></div> : error ? <div className="admin-orders-empty" role="alert">{error}</div> : !filteredOrders.length ? <div className="admin-orders-empty"><ShoppingBag size={45}/><h3>{orders.length ? "No matching orders" : "No team orders yet"}</h3><p>Orders assigned to you will appear here.</p></div> : (
           filteredOrders.map((order) => {
+            const memberProfile = teamProfileState.uid === user.uid
+              ? teamProfileState.profiles[order.memberId] : null;
+            const memberName =
+              (typeof order.memberName === "string" ? order.memberName.trim() : "") ||
+              memberProfile?.name || "Unknown member";
 
             return (
               <div
@@ -212,19 +280,28 @@ export default function Orders() {
 
                 {/* ORDER HEADER */}
 
-                <div className="admin-order-card-header">
+                <div className="admin-order-card-header" style={{ flexWrap: "wrap" }}>
 
-                  <div className="admin-order-title">
+                  <div className="admin-order-title" style={{ flex: "1 1 200px", minWidth: 0 }}>
 
-                    <div className="admin-order-icon">
-                      <ShoppingBag size={24} />
-                    </div>
+                    <TeamOrderMemberAvatar photo={memberProfile?.photo || ""} name={memberName} />
 
-                    <div>
-                      <h3>
-                        Order #
-                        {formatOrderId(order.id)}
+                    <div style={{ flex: "1 1 0", minWidth: 0 }}>
+                      <h3 style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 9, rowGap: 3 }}>
+                        <span style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
+                          Order #{formatOrderId(order.id)}
+                        </span>
+                        <span style={{ minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere", fontSize: "0.95em", color: "var(--text-primary)" }}>
+                          {memberName}
+                        </span>
                       </h3>
+
+                      <div className="admin-order-date" style={{ marginBottom: 5, minWidth: 0 }}>
+                        <Phone size={14} style={{ flexShrink: 0 }} />
+                        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                          {memberProfile?.phone || "Phone not provided"}
+                        </span>
+                      </div>
 
                       <div className="admin-order-date">
                         <CalendarDays size={14} />
@@ -235,7 +312,7 @@ export default function Orders() {
 
                   </div>
 
-                  <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0,marginLeft:"auto",maxWidth:"100%"}}>
                   <span
                     className={`admin-order-status ${order.status}`}
                   >

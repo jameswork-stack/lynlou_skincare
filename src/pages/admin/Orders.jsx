@@ -38,6 +38,48 @@ import { useAuth } from "../../context/AuthContext";
 
 import "../../styles/orders.css";
 
+// Match the profilePhoto format already used in member profiles and the sidebar.
+const safeOrderProfilePhoto = value =>
+  typeof value === "string" && value.length <= 120000 &&
+  /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : "";
+
+function OrderMemberAvatar({ photo, name }) {
+  const [failedPhoto, setFailedPhoto] = useState(null);
+  const initials = (name || "Member").trim().split(/\s+/).filter(Boolean)
+    .slice(0, 2).map(part => part.charAt(0).toUpperCase()).join("") || "M";
+
+  return (
+    <div
+      className="admin-order-icon"
+      aria-hidden="true"
+      style={{ borderRadius: "50%", overflow: "hidden", position: "relative" }}
+    >
+      <span style={{ fontSize: "clamp(13px, 3vw, 18px)", fontWeight: 700 }}>
+        {initials}
+      </span>
+      {photo && failedPhoto !== photo && (
+        <img
+          key={photo}
+          src={photo}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedPhoto(photo)}
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "block",
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "center",
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 const formatPrice = (price) =>
   new Intl.NumberFormat("en-PH", {
     style: "currency",
@@ -132,6 +174,7 @@ export default function Orders() {
   const [allOrders, setOrders] = useState([]);
   const orders = allOrders.filter(order => !order.leaderId);
   const [memberPhones, setMemberPhones] = useState({});
+  const [memberProfiles, setMemberProfiles] = useState({});
   const [phonesLoading, setPhonesLoading] = useState(true);
   const [phonesError, setPhonesError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -285,9 +328,11 @@ export default function Orders() {
     return () => unsubscribe();
   }, [role]);
 
-  // LOAD MEMBER CONTACT INFORMATION FROM FIRESTORE
+  // LOAD MEMBER CONTACT INFORMATION AND PROFILE PHOTOS FROM FIRESTORE
+  // Reuse the existing listener; no extra collection query is needed.
   useEffect(() => {
     setMemberPhones({});
+    setMemberProfiles({});
     setPhonesError(false);
 
     if (role !== "admin" || !user?.uid) {
@@ -300,21 +345,28 @@ export default function Orders() {
       collection(db, "users"),
       (snapshot) => {
         const phones = Object.create(null);
+        const profiles = Object.create(null);
         snapshot.docs.forEach((member) => {
           const data = member.data();
           if (data.role === "member") {
             phones[member.id] = typeof data.phoneNumber === "string"
               ? data.phoneNumber.trim()
               : "";
+            profiles[member.id] = {
+              name: typeof data.name === "string" ? data.name.trim() : "",
+              photo: safeOrderProfilePhoto(data.profilePhoto),
+            };
           }
         });
         setMemberPhones(phones);
+        setMemberProfiles(profiles);
         setPhonesLoading(false);
         setPhonesError(false);
       },
       (err) => {
         console.error("Member phone loading error:", err);
         setMemberPhones({});
+        setMemberProfiles({});
         setPhonesLoading(false);
         setPhonesError(true);
       }
@@ -881,6 +933,10 @@ export default function Orders() {
           </div>
         ) : (
           filteredOrders.map((order) => {
+            const memberProfile = memberProfiles[order.memberId];
+            const memberName =
+              (typeof order.memberName === "string" ? order.memberName.trim() : "") ||
+              memberProfile?.name || "Unknown member";
 
             return (
               <div
@@ -890,18 +946,31 @@ export default function Orders() {
 
                 {/* ORDER HEADER */}
 
-                <div className="admin-order-card-header">
+                <div className="admin-order-card-header" style={{ flexWrap: "wrap" }}>
 
-                  <div className="admin-order-title">
+                  <div className="admin-order-title" style={{ flex: "1 1 200px", minWidth: 0 }}>
 
-                    <div className="admin-order-icon">
-                      <ShoppingBag size={24} />
-                    </div>
+                    <OrderMemberAvatar
+                      photo={memberProfile?.photo || ""}
+                      name={memberName}
+                    />
 
-                    <div>
-                      <h3>
-                        Order #
-                        {formatOrderId(order.id)}
+                    <div style={{ flex: "1 1 0", minWidth: 0 }}>
+                      <h3 style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 9, rowGap: 3 }}>
+                        <span style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
+                          Order #{formatOrderId(order.id)}
+                        </span>
+                        <span
+                          style={{
+                            minWidth: 0,
+                            maxWidth: "100%",
+                            overflowWrap: "anywhere",
+                            fontSize: "0.95em",
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          {memberName}
+                        </span>
                       </h3>
 
                       <div className="admin-order-date">
@@ -913,7 +982,7 @@ export default function Orders() {
 
                   </div>
 
-                  <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0,marginLeft:"auto",maxWidth:"100%"}}>
                   <span
                     className={`admin-order-status ${order.status}`}
                   >
