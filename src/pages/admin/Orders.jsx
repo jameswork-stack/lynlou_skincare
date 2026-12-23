@@ -973,6 +973,13 @@ export default function Orders() {
                         </span>
                       </h3>
 
+                      <div className="admin-order-date" style={{ marginBottom: 5, minWidth: 0 }}>
+                        <Phone size={14} style={{ flexShrink: 0 }} />
+                        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                          {getPhoneLabel(order)}
+                        </span>
+                      </div>
+
                       <div className="admin-order-date">
                         <CalendarDays size={14} />
 

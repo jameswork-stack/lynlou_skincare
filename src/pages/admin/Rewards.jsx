@@ -895,6 +895,14 @@ export default function AdminRewards() {
               <form onSubmit={saveReward}>
                 {rewardError && <div className="member-form-error" role="alert">{rewardError}</div>}
                 <div className="member-role-info"><Users size={18}/><p>Recipient: <strong>{selectedRecipient.name}</strong><br/>{selectedRecipient.email}</p></div>
+                <section style={{margin:"16px 0",minWidth:0}} aria-label="Reward Guide">
+                  <h3 style={{margin:"0 0 10px",fontSize:16,color:"#802044"}}>Reward Guide</h3>
+                  <img
+                    src="/lynlou-rewards-banner.png"
+                    alt="Lynlou Skin Essentials personal and group sales reward guide"
+                    style={{display:"block",width:"100%",maxWidth:"100%",height:"auto",borderRadius:10}}
+                  />
+                </section>
                 <div className="member-form-group">
                   <label htmlFor="rewards-name">Reward Name <span>*</span></label>
                   <input id="rewards-name" autoFocus required maxLength={150}
