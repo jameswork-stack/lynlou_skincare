@@ -971,3 +971,45 @@
 .team-stock-warning-ok { width:100%; margin-top:16px; padding:12px; border:1px solid #b80961; border-radius:9px; background:#b80961; color:white; font:inherit; font-weight:700; cursor:pointer; }
 .team-stock-warning-ok:focus-visible,.team-stock-warning-close:focus-visible { outline:2px solid #805322; outline-offset:3px; }
 @media(max-width:480px) { .team-stock-warning-body { padding:22px 16px; } .team-stock-warning-body h2 { font-size:21px; } }
+
+
+/* Total Order Amount only — fit currency text to the available card width. */
+.admin-orders-total-amount .admin-orders-summary-info {
+  flex: 1 1 0%;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.admin-orders-total-amount .admin-orders-total-amount-value {
+  --amount-max-font: 27px;
+  font-size: 20px; /* Fallback for older browsers. */
+  font-size: clamp(11px, calc(140cqi / var(--amount-chars, 12)), var(--amount-max-font));
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .admin-orders-total-amount {
+    gap: 7px;
+    padding-inline: 10px;
+  }
+
+  .admin-orders-total-amount .admin-orders-summary-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .admin-orders-total-amount .admin-orders-summary-icon svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .admin-orders-total-amount .admin-orders-total-amount-value {
+    --amount-max-font: 18px;
+    font-size: 14px; /* Fallback for older browsers. */
+    font-size: clamp(11px, calc(140cqi / var(--amount-chars, 12)), var(--amount-max-font));
+  }
+}

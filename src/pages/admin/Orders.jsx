@@ -429,6 +429,8 @@ export default function Orders() {
     return sum + cents;
   }, 0);
 
+  const formattedOrderAmount = formatPrice(totalOrderCents / 100);
+
   const summaryCards = [
     {
       title: "No. of Orders",
@@ -736,7 +738,7 @@ export default function Orders() {
       <div className="admin-orders-summary">
 
         <div
-          className="admin-orders-summary-card"
+          className="admin-orders-summary-card admin-orders-total-amount"
           style={{ cursor: "default", textAlign: "left", minWidth: 0 }}
           title="Total amount of all admin orders, including disapproved orders"
         >
@@ -745,8 +747,11 @@ export default function Orders() {
           </div>
           <div className="admin-orders-summary-info" style={{ minWidth: 0 }}>
             <p>Total Order Amount</p>
-            <h2 style={{ overflowWrap: "anywhere" }}>
-              {loading || error ? "—" : formatPrice(totalOrderCents / 100)}
+            <h2
+              className="admin-orders-total-amount-value"
+              style={{ "--amount-chars": Math.max(1, formattedOrderAmount.length) }}
+            >
+              {loading || error ? "—" : formattedOrderAmount}
             </h2>
           </div>
         </div>
