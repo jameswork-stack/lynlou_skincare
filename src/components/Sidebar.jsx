@@ -204,6 +204,19 @@ export default function Sidebar({
 }) {
   const { user, role, profile, logout } = useAuth();
 
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const logoutLock = useRef(false);
+  const logoutDialog = useRef(null);
+
+  useEffect(() => {
+    if (!isLoggingOut) return;
+    const dialog = logoutDialog.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, [isLoggingOut]);
+
   const [liveProfile, setLiveProfile] = useState(null);
   const [profileDialogUid, setProfileDialogUid] = useState(null);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -429,11 +442,18 @@ export default function Sidebar({
   }, [currentNotificationCounts, onNotificationCountChange, role]);
 
   const handleLogout = async () => {
+    if (logoutLock.current) return;
+    logoutLock.current = true;
+    setIsLoggingOut(true);
+
     try {
       await logout();
     } catch (error) {
       console.error(error);
       alert("Unable to logout. Please try again.");
+    } finally {
+      logoutLock.current = false;
+      setIsLoggingOut(false);
     }
   };
 
@@ -615,14 +635,78 @@ export default function Sidebar({
 
         <div className="sidebar-footer">
           <button
+            type="button"
             className="logout-btn"
             onClick={handleLogout}
+            disabled={isLoggingOut}
+            aria-busy={isLoggingOut}
           >
             <LogOut size={19} />
-            Logout
+            {isLoggingOut ? "Logging out..." : "Logout"}
           </button>
         </div>
       </aside>
+      {isLoggingOut && createPortal(
+        <>
+          <style>{`
+            .lynlou-logout-dialog {
+              position: fixed;
+              inset: 0;
+              margin: auto;
+              box-sizing: border-box;
+              width: min(320px, calc(100% - 32px));
+              border: 1px solid #e8d3a2;
+              border-radius: 20px;
+              padding: 32px 24px;
+              color: #4a2c3a;
+              background: #fffdf9;
+              box-shadow: 0 18px 60px rgba(74, 44, 58, .22);
+              text-align: center;
+              outline: none;
+            }
+            .lynlou-logout-dialog::backdrop {
+              background: rgba(45, 22, 35, .48);
+              backdrop-filter: blur(3px);
+            }
+            .lynlou-logout-spinner {
+              display: block;
+              width: 48px;
+              height: 48px;
+              box-sizing: border-box;
+              margin: 0 auto 20px;
+              border: 4px solid #f1d9e4;
+              border-top-color: #b80961;
+              border-right-color: #c9a24d;
+              border-radius: 50%;
+              animation: lynlouLogoutSpin .8s linear infinite;
+            }
+            @keyframes lynlouLogoutSpin {
+              to { transform: rotate(360deg); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .lynlou-logout-spinner { animation: none; }
+            }
+          `}</style>
+          <dialog
+            ref={logoutDialog}
+            className="lynlou-logout-dialog"
+            aria-labelledby="lynlou-logout-title"
+            aria-describedby="lynlou-logout-message"
+            onCancel={(event) => event.preventDefault()}
+          >
+            <div role="status" aria-live="polite">
+              <span className="lynlou-logout-spinner" aria-hidden="true" />
+              <h2 id="lynlou-logout-title" style={{ margin: "0 0 8px", fontSize: 23, color: "#b80961" }}>
+                Logging out...
+              </h2>
+              <p id="lynlou-logout-message" style={{ margin: 0, fontSize: 14, color: "#8b6b79" }}>
+                Please wait a moment.
+              </p>
+            </div>
+          </dialog>
+        </>,
+        document.body
+      )}
       {profileOpen && role === "admin" && createPortal(
         <div
           className="admin-profile-overlay"
