@@ -44,6 +44,16 @@ const formatDate = (timestamp) => {
   });
 };
 
+const directOrderReasons = {
+  leader_inactive: "Team leader is inactive",
+  leader_sick: "Team leader is sick",
+  leader_away: "Team leader is away / unavailable",
+  insufficient_stock: "Team leader has insufficient stock",
+};
+
+const getDirectOrderReason = (reason) =>
+  directOrderReasons[reason] || reason || "No reason provided";
+
 export default function MyOrder() {
   const { user, role } = useAuth();
   const stock = useMemberStock(user?.uid, role);
@@ -58,7 +68,6 @@ export default function MyOrder() {
   const [expandedOrders, setExpandedOrders] = useState({});
 
   // LOAD CURRENT MEMBER'S ORDERS ONLY
-
   useEffect(() => {
     setOrders([]);
     setExpandedOrders({});
@@ -85,7 +94,6 @@ export default function MyOrder() {
         }));
 
         // SORT NEWEST ORDERS FIRST
-
         orderList.sort(
           (a, b) =>
             (b.createdAt?.seconds || 0) -
@@ -112,7 +120,6 @@ export default function MyOrder() {
   }, [user?.uid, role]);
 
   // ORDER SUMMARY COUNTS
-
   const totalOrders = orders.length;
 
   const pendingOrders = orders.filter(
@@ -155,7 +162,6 @@ export default function MyOrder() {
   ];
 
   // SEARCH AND FILTER ORDERS
-
   const filteredOrders = orders.filter((order) => {
     const keyword = search.trim().toLowerCase();
 
@@ -175,7 +181,6 @@ export default function MyOrder() {
   });
 
   // EXPAND OR COLLAPSE ORDER DETAILS
-
   const toggleOrder = (orderId) => {
     setExpandedOrders((previous) => ({
       ...previous,
@@ -184,7 +189,6 @@ export default function MyOrder() {
   };
 
   // STATUS LABEL
-
   const getStatusLabel = (status) => {
     switch (status) {
       case "pending":
@@ -209,9 +213,7 @@ export default function MyOrder() {
 
   return (
     <div className="my-order-page">
-
       {/* PAGE HEADER */}
-
       <div className="my-order-page-header">
         <h1 className="page-title">
           My Order
@@ -226,9 +228,7 @@ export default function MyOrder() {
       <MemberStockPanel stock={stock}/>
 
       {/* SUMMARY CARDS */}
-
       <div className="my-order-summary">
-
         {summaryCards.map((card) => {
           const Icon = card.icon;
 
@@ -258,23 +258,17 @@ export default function MyOrder() {
             </button>
           );
         })}
-
       </div>
 
       {/* ORDER LIST HEADER */}
-
       <div className="my-order-list-header">
-
         <div>
           <h2>Order History</h2>
-
           <p>View your submitted orders.</p>
         </div>
 
         <div className="my-order-filters">
-
           {/* SEARCH */}
-
           <div className="my-order-search">
             <Search size={18} />
 
@@ -288,7 +282,6 @@ export default function MyOrder() {
           </div>
 
           {/* STATUS FILTER */}
-
           <select
             className="my-order-status-filter"
             value={statusFilter}
@@ -304,19 +297,14 @@ export default function MyOrder() {
             <option value="rejected">Rejected</option>
             <option value="cancelled">Cancelled</option>
           </select>
-
         </div>
-
       </div>
 
       {/* ORDER LIST */}
-
       <div className="my-order-list">
-
         {loading ? (
           <div className="my-order-empty">
             <ShoppingBag size={40} />
-
             <p>Loading your orders...</p>
           </div>
         ) : error ? (
@@ -325,7 +313,6 @@ export default function MyOrder() {
           </div>
         ) : filteredOrders.length === 0 ? (
           <div className="my-order-empty">
-
             <ShoppingBag size={45} strokeWidth={1.4} />
 
             <h3>
@@ -339,7 +326,6 @@ export default function MyOrder() {
                 ? "Try changing your search or status filter."
                 : "Your orders will appear here after placing an order."}
             </p>
-
           </div>
         ) : (
           filteredOrders.map((order) => {
@@ -351,18 +337,14 @@ export default function MyOrder() {
                 className="my-order-card"
                 key={order.id}
               >
-
                 {/* ORDER CARD HEADER */}
-
                 <button
                   type="button"
                   className="my-order-card-header"
                   onClick={() => toggleOrder(order.id)}
                   aria-expanded={!!isExpanded}
                 >
-
                   <div className="my-order-card-title">
-
                     <div className="my-order-card-icon">
                       <ShoppingBag size={24} />
                     </div>
@@ -375,17 +357,32 @@ export default function MyOrder() {
                           .toUpperCase()}
                       </h3>
 
+                      {/* Keep the member-facing card mark simple. */}
+                      {order.directOrder === true && (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            padding: "4px 8px",
+                            borderRadius: 999,
+                            background: "#fff0f6",
+                            color: "#a3155b",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            marginTop: 5,
+                          }}
+                        >
+                          DIRECT ORDER
+                        </span>
+                      )}
+
                       <div className="my-order-date">
                         <CalendarDays size={13} />
-
                         {formatDate(order.createdAt)}
                       </div>
                     </div>
-
                   </div>
 
                   <div className="my-order-card-actions">
-
                     <span
                       className={`my-order-status ${order.status}`}
                     >
@@ -399,15 +396,46 @@ export default function MyOrder() {
                         <ChevronDown size={20} />
                       )}
                     </span>
-
                   </div>
-
                 </button>
 
                 {/* ORDER PRODUCT DETAILS */}
-
                 {isExpanded && (
                   <div className="my-order-card-body">
+                    {order.directOrder === true && (
+                      <div
+                        style={{
+                          display: "grid",
+                          gap: 6,
+                          marginBottom: 16,
+                          padding: 12,
+                          borderRadius: 10,
+                          background: "#fff8fb",
+                          border: "1px solid #f0dce5",
+                        }}
+                      >
+                        <strong
+                          style={{
+                            color: "#a3155b",
+                            fontSize: 13,
+                          }}
+                        >
+                          Direct Order Information
+                        </strong>
+
+                        <p style={{ margin: 0, fontSize: 13 }}>
+                          <strong>Reason:</strong>{" "}
+                          {getDirectOrderReason(order.directOrderReason)}
+                        </p>
+
+                        {order.directOrderNote && (
+                          <p style={{ margin: 0, fontSize: 13 }}>
+                            <strong>Note:</strong>{" "}
+                            {order.directOrderNote}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <h4 className="my-order-items-title">
                       Ordered Products
@@ -415,7 +443,6 @@ export default function MyOrder() {
 
                     <div className="my-order-table-wrapper">
                       <table className="my-order-table">
-
                         <thead>
                           <tr>
                             <th>Product Name</th>
@@ -431,10 +458,8 @@ export default function MyOrder() {
                               <tr
                                 key={`${item.productId}-${index}`}
                               >
-
                                 <td>
                                   <div className="my-order-product-name">
-
                                     <div className="my-order-product-icon">
                                       <Package size={18} />
                                     </div>
@@ -442,7 +467,6 @@ export default function MyOrder() {
                                     <span>
                                       {item.productName}
                                     </span>
-
                                   </div>
                                 </td>
 
@@ -457,22 +481,17 @@ export default function MyOrder() {
                                     {formatPrice(item.subtotal)}
                                   </strong>
                                 </td>
-
                               </tr>
                             )
                           )}
                         </tbody>
-
                       </table>
                     </div>
-
                   </div>
                 )}
 
                 {/* ORDER CARD FOOTER */}
-
                 <div className="my-order-card-footer">
-
                   <div className="my-order-total-items">
                     <Package size={17} />
 
@@ -488,25 +507,20 @@ export default function MyOrder() {
                       {formatPrice(order.totalPrice)}
                     </strong>
                   </div>
-
                 </div>
-
               </div>
             );
           })
         )}
-
       </div>
 
       {/* LIST FOOTER */}
-
       {!loading && !error && (
         <div className="my-order-list-footer">
           Showing {filteredOrders.length} of{" "}
           {orders.length} orders
         </div>
       )}
-
     </div>
   );
 }

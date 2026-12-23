@@ -4,6 +4,7 @@ import {
   collection,
   doc,
   onSnapshot,
+  getDoc,
   runTransaction,
   serverTimestamp,
 } from "firebase/firestore";
@@ -75,19 +76,54 @@ export default function PlaceOrder() {
     setCart([]);
     setShowConfirm(false);
     if (!user?.uid || role !== "member") return;
-    return onSnapshot(doc(db, "users", user.uid), (snapshot) => {
+    let active = true;
+    const unsubscribe = onSnapshot(doc(db, "users", user.uid), async (snapshot) => {
       if (!snapshot.exists() || snapshot.data().role !== "member" || snapshot.data().blocked === true) {
         setRankError("Member profile unavailable or account blocked.");
         setRankProfile(null);
         return;
       }
-      setRankError("");
-      setRankProfile({ uid: user.uid, rank: snapshot.data().rank ?? "No Rank", name: snapshot.data().name || "", leaderId: snapshot.data().inviterId || null });
+      try {
+        const memberData = snapshot.data();
+        // ManageMember.jsx adds inviterId and inviteRequestId when an
+        // invitation is approved. A direct admin-created leader has neither.
+        // Therefore an approved invitation marker on this member identifies
+        // Level 2+; do not require the leader to have their own inviterId.
+        let memberLevel = 0;
+        let memberLevelLabel = "Leader";
+        const directLeaderId = memberData.inviterId || null;
+        if (directLeaderId) {
+          const leaderSnapshot = await getDoc(doc(db, "users", directLeaderId));
+          const leaderData = leaderSnapshot.exists() ? leaderSnapshot.data() : null;
+          const hasApprovedInvitation =
+            typeof memberData.inviteRequestId === "string" &&
+            memberData.inviteRequestId.trim().length > 0;
+          memberLevel = hasApprovedInvitation && leaderData?.role === "member" ? 2 : 1;
+          memberLevelLabel = memberLevel >= 2 ? "Level 2+" : "Level 1";
+        }
+        if (!active) return;
+        setRankError("");
+        setRankProfile({
+          uid: user.uid,
+          rank: memberData.rank ?? "No Rank",
+          name: memberData.name || "",
+          leaderId: memberData.inviterId || null,
+          memberLevel,
+          memberLevelLabel,
+        });
+      } catch (err) {
+        console.error("Member hierarchy loading error:", err);
+        if (active) {
+          setRankProfile(null);
+          setRankError("Unable to load member level. Please try again.");
+        }
+      }
     }, (err) => {
       console.error("Rank loading error:", err);
       setRankProfile(null);
       setRankError("Unable to load member rank.");
     });
+    return () => { active = false; unsubscribe(); };
   }, [user?.uid, role]);
   const [cart, setCart] = useState([]);
 
@@ -99,6 +135,9 @@ export default function PlaceOrder() {
   const [success, setSuccess] = useState("");
 
   const [showConfirm, setShowConfirm] = useState(false);
+  const [directOrder, setDirectOrder] = useState(false);
+  const [directOrderReason, setDirectOrderReason] = useState("");
+  const [directOrderNote, setDirectOrderNote] = useState("");
   const [ordering, setOrdering] = useState(false);
 
   const orderingRef = useRef(false);
@@ -339,6 +378,9 @@ export default function PlaceOrder() {
 
   const handleOrderNow = () => {
     setCartError("");
+    setDirectOrder(false);
+    setDirectOrderReason("");
+    setDirectOrderNote("");
 
     if (!user || role !== "member") {
       setCartError("Please login using a member account.");
@@ -385,6 +427,19 @@ export default function PlaceOrder() {
       setShowConfirm(false);
       return;
     }
+    if (directOrder && (Number(rankProfile?.memberLevel) < 2 || !rankProfile?.leaderId)) {
+      setCartError("Direct-to-admin ordering is available only to Level 2 members or higher who have a team leader.");
+      setShowConfirm(false);
+      return;
+    }
+    if (directOrder && !["leader_inactive", "leader_sick", "leader_away", "insufficient_stock"].includes(directOrderReason)) {
+      setCartError("Please select a valid reason for requesting a direct admin order.");
+      return;
+    }
+    if (directOrderNote.trim().length > 500) {
+      setCartError("Your note must be 500 characters or fewer.");
+      return;
+    }
 
     orderingRef.current = true;
     setOrdering(true);
@@ -421,7 +476,13 @@ export default function PlaceOrder() {
           memberName: rankProfile?.name || "",
           memberEmail: user.email || "",
           rank: memberRank,
-          leaderId: rankProfile.leaderId,
+          memberLevel: Number.isInteger(rankProfile?.memberLevel) ? rankProfile.memberLevel : 0,
+          memberLevelLabel: rankProfile?.memberLevelLabel || "Leader",
+          directOrder: !!directOrder,
+          directOrderReason: directOrder ? directOrderReason : "",
+          directOrderNote: directOrder ? directOrderNote.trim() : "",
+          originalLeaderId: directOrder ? rankProfile.leaderId : null,
+          leaderId: directOrder ? null : rankProfile.leaderId,
           items: orderItems,
           totalQuantity,
           totalPrice,
@@ -440,7 +501,10 @@ export default function PlaceOrder() {
       });
       setCart([]);
       setShowConfirm(false);
-      setSuccess(`Order placed successfully! Order #${orderId}`);
+      setDirectOrder(false);
+      setDirectOrderReason("");
+      setDirectOrderNote("");
+      setSuccess(`Order placed successfully! Order #${orderId}${directOrder ? " submitted directly to the administrator for review" : ""}.`);
     } catch (err) {
       console.error("Order saving error:", err);
 
@@ -814,6 +878,51 @@ export default function PlaceOrder() {
               Are you sure you want to place this order?
             </p>
 
+            {Number(rankProfile?.memberLevel) >= 2 && rankProfile?.leaderId && (
+              <div style={{ margin: "14px 0", padding: 14, border: "1px solid #ead6df", borderRadius: 12, background: "#fff9fc", textAlign: "left" }}>
+                <label style={{ display: "flex", alignItems: "flex-start", gap: 10, fontWeight: 700, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={directOrder}
+                    onChange={(event) => {
+                      setDirectOrder(event.target.checked);
+                      setDirectOrderReason("");
+                      setDirectOrderNote("");
+                    }}
+                    disabled={ordering}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>Request Direct Order to Admin</span>
+                </label>
+                <p style={{ margin: "7px 0 10px", fontSize: 13, color: "#765c68" }}>
+                  Available for Level 2 members and higher only. Use this when your team leader cannot fulfill the order.
+                </p>
+                {directOrder && (
+                  <div style={{ display: "grid", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 600 }}>
+                      Reason for direct order
+                      <select value={directOrderReason} onChange={(event) => setDirectOrderReason(event.target.value)} required disabled={ordering}
+                        style={{ width: "100%", padding: 10, border: "1px solid #dec5d1", borderRadius: 8, background: "#fff" }}>
+                        <option value="">Choose a valid reason</option>
+                        <option value="leader_inactive">Team leader is inactive</option>
+                        <option value="leader_sick">Team leader is sick</option>
+                        <option value="leader_away">Team leader is away / unavailable</option>
+                        <option value="insufficient_stock">Team leader has insufficient stock</option>
+                      </select>
+                    </label>
+                    <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 600 }}>
+                      Additional note (optional)
+                      <textarea value={directOrderNote} onChange={(event) => setDirectOrderNote(event.target.value)} maxLength={500} rows={3}
+                        placeholder="Explain why the order needs to go directly to the administrator..."
+                        disabled={ordering}
+                        style={{ width: "100%", boxSizing: "border-box", padding: 10, border: "1px solid #dec5d1", borderRadius: 8, resize: "vertical" }} />
+                    </label>
+                    <small style={{ color: "#8b536c" }}>The administrator will verify this request. Invalid or unsupported reasons may be disapproved.</small>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="order-confirm-summary">
 
               <div className="order-summary-row">
@@ -826,8 +935,8 @@ export default function PlaceOrder() {
                 <strong>{totalQuantity}</strong>
               </div>
 
-              <div className="order-summary-row"><span>Rank</span><strong>{memberRank}</strong></div>
-              <div className="order-summary-row"><span>Order recipient</span><strong>{rankProfile?.leaderId ? "Your Team Leader" : "Administrator"}</strong></div>
+              <div className="order-summary-row"><span>Rank / Member Level</span><strong>{memberRank} · {rankProfile?.memberLevelLabel || "—"}</strong></div>
+              <div className="order-summary-row"><span>Order recipient</span><strong>{directOrder ? "Administrator (Direct Order)" : rankProfile?.leaderId ? "Your Team Leader" : "Administrator"}</strong></div>
               <div className="order-summary-row"><span>Rank Total Profit</span><strong>{formatPrice(savings)}</strong></div>
               <div className="order-total-row">
                 <span>Total Price</span>
@@ -852,7 +961,7 @@ export default function PlaceOrder() {
               <button
                 className="order-confirm-btn"
                 onClick={handleConfirmOrder}
-                disabled={ordering || !rankReady}
+                disabled={ordering || !rankReady || (directOrder && !directOrderReason)}
               >
                 {ordering
                   ? "Placing Order..."

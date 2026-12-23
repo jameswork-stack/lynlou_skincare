@@ -109,6 +109,16 @@ const statusLabels = {
   rejected: "Rejected",
 };
 
+const directOrderReasons = {
+  leader_inactive: "Team leader is inactive",
+  leader_sick: "Team leader is sick",
+  leader_away: "Team leader is away / unavailable",
+  insufficient_stock: "Team leader has insufficient stock",
+};
+
+const getDirectOrderReason = (reason) =>
+  directOrderReasons[reason] || reason || "No reason provided";
+
 const allowedTransitions = {
   pending: ["approved", "cancelled"],
   approved: ["completed", "cancelled"],
@@ -424,7 +434,14 @@ export default function Orders() {
         ["Email", txt(order.memberEmail || "Not recorded")],
         ["Phone", txt(phonesLoading ? "Not yet loaded" : getPhoneLabel(order))],
         ["Rank at order", txt(order.rank || "Not recorded")],
+        ["Member hierarchy level", (order.memberLevelLabel || (Number.isInteger(order.memberLevel) ? `Level ${order.memberLevel}` : "Not recorded"))],
+        ["Order route", order.directOrder === true ? "Direct Order to Admin" : order.leaderId ? "Team Leader" : "Regular Admin Order"],
       ];
+      if (order.directOrder === true) {
+        details.push(["Direct order reason", txt(({leader_inactive:"Team leader is inactive",leader_sick:"Team leader is sick",leader_away:"Team leader is away / unavailable",insufficient_stock:"Team leader has insufficient stock"})[order.directOrderReason] || order.directOrderReason)]);
+        details.push(["Member note", txt(order.directOrderNote || "No additional note")]);
+        details.push(["Original team leader", txt(memberProfiles[order.originalLeaderId]?.name || order.originalLeaderId || "Not recorded")]);
+      }
       if (order.approvedAt) details.push(["Approved", formatDate(order.approvedAt)]);
       if (order.completedAt) details.push(["Completed", formatDate(order.completedAt)]);
       if (order.cancelledAt) details.push(["Disapproved", formatDate(order.cancelledAt)]);
@@ -982,9 +999,40 @@ export default function Orders() {
 
                       <div className="admin-order-date">
                         <CalendarDays size={14} />
-
                         {formatDate(order.createdAt)}
                       </div>
+                      {order.directOrder === true && (
+  <div style={{
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 7
+  }}>
+    <span style={{
+      display: "inline-flex",
+      padding: "4px 8px",
+      borderRadius: 999,
+      background: "#fff0f6",
+      color: "#a3155b",
+      fontSize: 11,
+      fontWeight: 700
+    }}>
+      DIRECT ORDER
+    </span>
+
+    <span style={{
+      fontSize: 12,
+      color: "#9b596f"
+    }}>
+      Original Leader: {
+        memberProfiles[order.originalLeaderId]?.name ||
+        order.originalLeaderId ||
+        "Leader information unavailable"
+      }
+    </span>
+  </div>
+)}
                     </div>
 
                   </div>
@@ -1065,6 +1113,32 @@ export default function Orders() {
             </div>
             {viewedOrder ? <>
               <p>Order #{formatOrderId(viewedOrder.id)} · {statusLabels[viewedOrder.status] || "Unknown"}</p>
+              <div style={{
+  display: "grid",
+  gap: 8,
+  margin: "12px 0",
+  padding: 12,
+  borderRadius: 10,
+  background: "#fff8fb",
+  border: "1px solid #f0dce5"
+}}>
+  <div>
+    <strong>Order type:</strong>{" "}
+    {viewedOrder.directOrder === true
+      ? "Direct Order to Admin"
+      : viewedOrder.leaderId
+        ? "Team Leader Order"
+        : "Regular Admin Order"}
+  </div>
+
+  {viewedOrder.directOrder === true && (
+    <div>
+      <strong>Original Team Leader:</strong>{" "}
+      {memberProfiles[viewedOrder.originalLeaderId]?.name ||
+        "Leader information unavailable"}
+    </div>
+  )}
+</div>
               {viewInfo.type === "member" ? (
                 <div className="admin-order-member">
 
@@ -1184,7 +1258,32 @@ export default function Orders() {
                   </div>
 
               )}
-              {viewInfo.type === "details" && <p><strong>Total: {formatPrice(viewedOrder.totalPrice)}</strong> · {viewedOrder.totalQuantity || 0} items</p>}
+              {viewInfo.type === "details" && (
+                <>
+                  {viewedOrder.directOrder === true && (
+                    <div style={{
+                      display: "grid",
+                      gap: 8,
+                      margin: "12px 0",
+                      padding: 12,
+                      borderRadius: 10,
+                      background: "#fff0f6",
+                      border: "1px solid #f0cddd",
+                      color: "#6f2949"
+                    }}>
+                      <div>
+                        <strong>Direct Order Reason:</strong>{" "}
+                        {getDirectOrderReason(viewedOrder.directOrderReason)}
+                      </div>
+                      <div>
+                        <strong>Member Note:</strong>{" "}
+                        {viewedOrder.directOrderNote?.trim() || "No additional note"}
+                      </div>
+                    </div>
+                  )}
+                  <p><strong>Total: {formatPrice(viewedOrder.totalPrice)}</strong> · {viewedOrder.totalQuantity || 0} items</p>
+                </>
+              )}
             </> : <p>This order is no longer available.</p>}
             <div className="admin-order-modal-buttons"><button type="button" className="admin-order-back-btn" onClick={() => setViewInfo(null)}>Close</button></div>
           </div>
