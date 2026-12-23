@@ -189,7 +189,14 @@ export default function Orders() {
   if (role !== "member" || !user?.uid) return null;
   const loading = state.uid !== user.uid || state.loading;
   const error = loading ? "" : state.error;
-  const orders = loading || error ? [] : state.orders.filter(o => o.leaderId === user.uid);
+  // Team Orders must only contain orders assigned to this leader.
+  // Direct orders are handled by the admin and must not appear in a leader's team list.
+  const orders = loading || error ? [] : state.orders.filter(o =>
+    o.leaderId === user.uid &&
+    o.isDirectOrder !== true &&
+    o.directOrder !== true &&
+    String(o.orderType || "").toLowerCase() !== "direct"
+  );
   const viewedOrder = orders.find(o => o.id === viewInfo?.id);
   const filteredOrders = orders.filter(o => (statusFilter === "all" || o.status === statusFilter) && [o.id,o.memberName,o.memberEmail,...(Array.isArray(o.items)?o.items.map(i=>i.productName):[])].some(v=>String(v||"").toLowerCase().includes(search.trim().toLowerCase())));
   const summaryCards = [
